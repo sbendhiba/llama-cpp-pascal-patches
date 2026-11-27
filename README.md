@@ -26,8 +26,22 @@ gets a branch of its own (`b12211` is one, `b11539` and `b11601` were), which is
 
 ## Speed
 
-The tables in this section are the **`v1.0.0` measurement session**, not a re-measurement of the `v1.1.0`
-port. They remain the published performance evidence until the same protocol is run on the new ref.
+### `v1.1.0` port gate - 2026-11-27
+
+Same-session stock `v1.1.0` against the 80-patch set, Qwen3.8-27B Q4_0, `-sm tensor -ub 2048 -fa on -t 28`,
+2 rounds, **2x Tesla P100 at the box's current 185 W cap**. This is a port smoke on cards 1 and 2, not the
+3-card / 160 W published protocol; the full `v1.0.0` session below remains the historical release evidence.
+
+| test | stock `v1.1.0` t/s | this set t/s | delta |
+|---|---:|---:|---:|
+| pp512 | 233.23 +- 0.21 | **413.09 +- 0.11** | **+77.1%** |
+| pp2048 | 394.15 +- 2.65 | **456.88 +- 1.17** | **+15.9%** |
+| tg128 | 23.41 +- 0.16 | **38.87 +- 0.14** | **+66.0%** |
+
+Evidence: [benchmarks/results/v1.1.0-port-gate](benchmarks/results/v1.1.0-port-gate) and
+[docs/results.md](docs/results.md).
+
+### `v1.0.0` published session - historical
 
 3x Tesla P100-PCIE-16GB at **160 W**, CUDA 12.4, `-fa on -t 28 -ub 2048`, llama-bench, three cards
 throughout at this ref, all arms in one session so a release delta and a port delta are not read out of two
@@ -102,6 +116,16 @@ that produces it crossed into `v1.0.0` unchanged; the three-card rows for that m
 [docs/results.md](docs/results.md).
 
 ## Quality
+
+### `v1.1.0` port gate
+
+The new ref has a correctness/determinism gate, not yet a new PPL/KL package session: `test-backend-ops`
+one op at a time on both arms gives **129 ops, 0 differing rows**; `det-logits.sh` on Qwen3.8-27B Q4_0
+passes all four verdicts (verify and prefill shapes, default repeats and graphs-off). The knob sweep's only
+miss is the known intra-set `GGML_CUDA_P60_MEGA_GRAPHS` (85 adds it, 86 deletes it). Evidence:
+[benchmarks/results/v1.1.0-port-gate](benchmarks/results/v1.1.0-port-gate).
+
+### `v1.0.0` package gate - historical
 
 PPL on WikiText-2 test, 16,384 tokens (`-c 2048 --chunks 8`), and logit KL against stock from the same
 harness - the whole function's output at every position, which is what a greedy argmax hides. Measured on
@@ -257,6 +281,6 @@ rejects and 0 offset hunks, and the resulting tree is byte-identical to the one 
 The identifier sweep's only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the
 same set. Both arms - pristine `v1.1.0` and the applied set - are **built** at `sm_60` under CUDA 12.4 with
 NCCL off, and the patched build is warning-clean. Patch 24 stays opt-in for the reproducibility reason above.
-The speed and quality tables above are the `v1.0.0` session; the `v1.1.0` port validation is recorded in
-[docs/results.md](docs/results.md). `v1.0.0` remains the previous release tag, and `main` carries the next
-ref, not a revision of it.
+The `v1.1.0` port-gate smoke and correctness results are in the Speed/Quality sections above and in
+[docs/results.md](docs/results.md); the full `v1.0.0` tables remain the historical published session.
+`v1.0.0` remains the previous release tag, and `main` carries the next ref, not a revision of it.
