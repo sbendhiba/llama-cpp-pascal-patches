@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index b39a9097c..6448e4191 100644
+index 1f4adac14..ed641fc2e 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1464,13 +1464,6 @@ struct ggml_backend_cuda_context {
+@@ -1510,13 +1510,6 @@ struct ggml_backend_cuda_context {
      p60_gdn_state_src p60_gdn_state[p60_gdn_state_n];
      int               p60_gdn_state_count = 0;
  
@@ -17,10 +17,10 @@ index b39a9097c..6448e4191 100644
      p60_x_cache_entry p60_x_cache[p60_x_cache_n];
      int               p60_x_cache_next = 0;
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 601243b20..d8f503e50 100644
+index 240fda597..cee00affb 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -920,11 +920,6 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+@@ -996,11 +996,6 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
  
      q8_1_cache_free();
  
@@ -32,7 +32,7 @@ index 601243b20..d8f503e50 100644
      if (copy_event != nullptr) {
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
-@@ -4750,6 +4745,9 @@ static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at
+@@ -4941,6 +4936,9 @@ static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at
  #define P60_MEGA_FAIL return p60_mega_fail(__LINE__, g->nodes[i], cur_t)
  
  static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false) {
@@ -42,7 +42,7 @@ index 601243b20..d8f503e50 100644
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -5008,6 +5006,9 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
+@@ -5199,6 +5197,9 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
  }
  
  static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false, bool exact = false) {
@@ -52,7 +52,7 @@ index 601243b20..d8f503e50 100644
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -5133,6 +5134,9 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -5324,6 +5325,9 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
  
  // full-attention half: attn_norm ... attn_residual, 1..6 tokens (p60-fa.cu)
  static int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false) {
@@ -62,7 +62,7 @@ index 601243b20..d8f503e50 100644
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -5483,7 +5487,6 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+@@ -5674,7 +5678,6 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
                  n = p60_try_mega_attn(cuda_ctx, cgraph, i);
              }
              if (n > 0) {
@@ -70,7 +70,7 @@ index 601243b20..d8f503e50 100644
                  return n;
              }
          }
-@@ -6880,17 +6883,15 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -7081,17 +7084,15 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
  }
  
  #ifdef USE_CUDA_GRAPH
@@ -94,7 +94,7 @@ index 601243b20..d8f503e50 100644
      if (graph->instances.empty()) {
          // Upstream gates graphs at Volta on a 2024 regression measured on a P40, which is sm_61 - sm_60
          // was never in that measurement.  Measured on 2x P100, one build, 5 interleaved rounds at
-@@ -6906,16 +6907,6 @@ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, co
+@@ -7107,16 +7108,6 @@ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, co
          }
      }
  
@@ -253,7 +253,7 @@ index 3c3584c46..28cbe9607 100644
  
  __device__ __forceinline__ half2 nib2h(unsigned v) { // two nibbles at bits 0-3 and 16-19 -> half2 of their values
 @@ -191,7 +189,6 @@ __global__ void __launch_bounds__(NT, 1) moe_t_kernel(const Params P) {
-     constexpr int T = TT, allm = (1 << T) - 1;
+     constexpr int T = TT;
      const int lane = threadIdx.x & 31, warp = threadIdx.x >> 5;
      const int gw = warp * gridDim.x + blockIdx.x, nwg = NW * gridDim.x;
 -    unsigned target = P.base;

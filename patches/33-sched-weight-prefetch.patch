@@ -1,8 +1,8 @@
 diff --git a/ggml/include/ggml-backend.h b/ggml/include/ggml-backend.h
-index afb86338a..aecf5cf99 100644
+index a077e221e..e4efbb03e 100644
 --- a/ggml/include/ggml-backend.h
 +++ b/ggml/include/ggml-backend.h
-@@ -393,6 +393,16 @@ extern "C" {
+@@ -395,6 +395,16 @@ extern "C" {
      // Set a callback to be called when the compute buffers of a graph are being reallocated
      GGML_API void                 ggml_backend_sched_set_realloc_callback(ggml_backend_sched_t sched, ggml_backend_sched_realloc_callback callback, void * user_data);
  
@@ -20,7 +20,7 @@ index afb86338a..aecf5cf99 100644
      // Meta backend
      //
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index 9ca7fce4b..59d887c0b 100644
+index a6ada4d9d..0f2387013 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
 @@ -20,6 +20,7 @@
@@ -29,9 +29,9 @@ index 9ca7fce4b..59d887c0b 100644
  #include <algorithm>
 +#include <atomic>
  #include <unordered_map>
+ #include <unordered_set>
  #include <vector>
- 
-@@ -1237,6 +1238,20 @@ struct ggml_backend_sched {
+@@ -1248,6 +1249,20 @@ struct ggml_backend_sched {
      size_t context_buffer_size;
  
      bool op_offload;
@@ -52,7 +52,7 @@ index 9ca7fce4b..59d887c0b 100644
  
      int debug;
  
-@@ -2088,12 +2103,197 @@ static bool ggml_backend_sched_alloc_splits(ggml_backend_sched_t sched) {
+@@ -2150,12 +2165,197 @@ static bool ggml_backend_sched_alloc_splits(ggml_backend_sched_t sched) {
      return true;
  }
  
@@ -247,21 +247,21 @@ index 9ca7fce4b..59d887c0b 100644
 +}
 +
 +
- static void ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggml_backend_sched_split * split, struct ggml_tensor * input) {
+ // returns true if the copy is reading asynchronously from host memory, to safely write to the memory a synchronization on the split backend is then needed
+ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggml_backend_sched_split * split, struct ggml_tensor * input) {
      const int split_backend_id = split->backend_id;
-     ggml_backend_t split_backend = sched->backends[split_backend_id];
-@@ -2128,6 +2328,10 @@ static void ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
+@@ -2200,6 +2400,10 @@ static bool ggml_backend_sched_copy_input(ggml_backend_sched_t sched, struct ggm
          ggml_backend_synchronize(split_backend);
      }
  
 +    if (sched->wpf_n > 0 && sched_wpf_take(sched, split_backend, input, input_cpy)) {
-+        return;  // staged already: this is what the pre-refactor `continue` in the input loop did
++        return false;  // staged already: this is what the pre-refactor `continue` in the input loop did
 +    }
 +
      if (sched->callback_copy != NULL && ggml_backend_sched_is_host_weight(input) &&
          sched->callback_copy(split_backend, input, input_cpy, &split->graph, sched->callback_copy_user_data)) {
-         return;
-@@ -2212,6 +2416,41 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+         return false;
+@@ -2285,6 +2489,41 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
      struct ggml_backend_sched_split * splits = sched->splits;
  
      int prev_backend_id = -1;
@@ -303,7 +303,7 @@ index 9ca7fce4b..59d887c0b 100644
  
      for (int split_id = 0; split_id < sched->n_splits; split_id++) {
          struct ggml_backend_sched_split * split = &splits[split_id];
-@@ -2251,6 +2490,9 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
+@@ -2329,6 +2568,9 @@ static enum ggml_status ggml_backend_sched_compute_splits(ggml_backend_sched_t s
              if (ec != GGML_STATUS_SUCCESS) {
                  return ec;
              }
@@ -313,7 +313,7 @@ index 9ca7fce4b..59d887c0b 100644
          } else {
              // similar to ggml_backend_compare_graph_backend
              for (int j0 = 0; j0 < split->graph.n_nodes; j0++) {
-@@ -2387,6 +2629,15 @@ void ggml_backend_sched_free(ggml_backend_sched_t sched) {
+@@ -2469,6 +2711,15 @@ void ggml_backend_sched_free(ggml_backend_sched_t sched) {
          }
          ggml_backend_event_free(sched->prefetch_events[b]);
      }

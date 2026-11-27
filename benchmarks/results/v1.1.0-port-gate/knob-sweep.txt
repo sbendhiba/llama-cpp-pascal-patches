@@ -1,0 +1,7 @@
+patched tree : /root/llama.cpp/v1.1.0-patched
+repo         : /root/v1.1.0-repo
+knobs introduced by the set   : 76
+knobs read by the patched tree: 420
+--- introduced by a patch, not read anywhere in the patched tree ---
+  GGML_CUDA_P60_MEGA_GRAPHS
+--- named in the docs as a switch, not read by the patched tree ---

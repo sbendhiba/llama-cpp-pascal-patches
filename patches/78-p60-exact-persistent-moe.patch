@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index b4d6f1f93..6624f5bdc 100644
+index e3a7514db..0b40ee239 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -38,6 +38,7 @@
@@ -10,7 +10,7 @@ index b4d6f1f93..6624f5bdc 100644
  #include "ggml-cuda/moe-weighted-reduction.cuh"
  #include "ggml-cuda/norm.cuh"
  #include "ggml-cuda/opt-step-adamw.cuh"
-@@ -5000,7 +5001,7 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
+@@ -5191,7 +5192,7 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
      return t != nullptr && (p60_mat(t, GGML_TYPE_F32, ne0, ne1) || p60_mat(t, GGML_TYPE_BF16, ne0, ne1));
  }
  
@@ -19,7 +19,7 @@ index b4d6f1f93..6624f5bdc 100644
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -5028,15 +5029,19 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -5219,15 +5220,19 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      const ggml_tensor * router = nullptr, * sgate = nullptr, * gate = nullptr, * up = nullptr, * down = nullptr;
      const ggml_tensor * sg = nullptr, * su = nullptr, * sd = nullptr, * ids = nullptr;
      int n_softmax = 0, n_div = 0;
@@ -40,7 +40,7 @@ index b4d6f1f93..6624f5bdc 100644
              case GGML_OP_DIV:
                  n_div++;
                  break;
-@@ -5085,6 +5090,10 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -5276,6 +5281,10 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
              !p60_range_private(g, i, e, add)) {
          P60_MEGA_FAIL;
      }
@@ -51,7 +51,7 @@ index b4d6f1f93..6624f5bdc 100644
      if (dry) {
          return e - i;
      }
-@@ -5096,7 +5105,12 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -5287,7 +5296,12 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
      a.gate = (const char *) gate->data; a.up = (const char *) up->data; a.down = (const char *) down->data;
      a.sg = (const char *) sg->data; a.su = (const char *) su->data; a.sd = (const char *) sd->data;
      a.gate_type = gate->type; a.down_type = down->type;
@@ -65,7 +65,7 @@ index b4d6f1f93..6624f5bdc 100644
          ggml_cuda_p60_mega_moe(*ctx, a);
      } else {
          ggml_cuda_p60_mega_moe_t(*ctx, a, (int) T);
-@@ -5388,6 +5402,17 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+@@ -5579,6 +5593,17 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
  
      ggml_tensor * node = cgraph->nodes[i];
  
@@ -83,7 +83,7 @@ index b4d6f1f93..6624f5bdc 100644
      // whole single-token layer halves as one persistent kernel each (p60-mega.cu)
      if (node->op == GGML_OP_RMS_NORM) {
          static const bool enabled = getenv("GGML_CUDA_P60_MMVQ") != nullptr && atoi(getenv("GGML_CUDA_P60_MMVQ")) != 0 &&
-@@ -5444,6 +5469,12 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+@@ -5635,6 +5660,12 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
  
      // residual add(s) folded into the RMS norm that follows (mmvq-p60, sm_60); not when that norm starts a layer half
      // that the persistent kernels take (the add then runs on its own)
@@ -132,13 +132,13 @@ index 000000000..7919dad6b
 +
 +// the parts of mmvq.cu's tables for the types used here
 +template <ggml_type type> struct mmvq_x;
-+template <> struct mmvq_x<GGML_TYPE_Q8_0> { static constexpr int vdr = VDR_Q8_0_Q8_1_MMVQ; static constexpr int bs = 34;
++template <> struct mmvq_x<GGML_TYPE_Q8_0> { [[maybe_unused]] static constexpr int vdr __attribute__((unused)) = VDR_Q8_0_Q8_1_MMVQ; static constexpr int bs = 34;
 +    static __device__ __forceinline__ float f(const void * vbq, const block_q8_1 * bq8_1, const int & kbx, const int & iqs) { return vec_dot_q8_0_q8_1(vbq, bq8_1, kbx, iqs); } };
-+template <> struct mmvq_x<GGML_TYPE_Q4_K> { static constexpr int vdr = VDR_Q4_K_Q8_1_MMVQ; static constexpr int bs = 144;
++template <> struct mmvq_x<GGML_TYPE_Q4_K> { [[maybe_unused]] static constexpr int vdr __attribute__((unused)) = VDR_Q4_K_Q8_1_MMVQ; static constexpr int bs = 144;
 +    static __device__ __forceinline__ float f(const void * vbq, const block_q8_1 * bq8_1, const int & kbx, const int & iqs) { return vec_dot_q4_K_q8_1(vbq, bq8_1, kbx, iqs); } };
-+template <> struct mmvq_x<GGML_TYPE_Q5_K> { static constexpr int vdr = VDR_Q5_K_Q8_1_MMVQ; static constexpr int bs = 176;
++template <> struct mmvq_x<GGML_TYPE_Q5_K> { [[maybe_unused]] static constexpr int vdr __attribute__((unused)) = VDR_Q5_K_Q8_1_MMVQ; static constexpr int bs = 176;
 +    static __device__ __forceinline__ float f(const void * vbq, const block_q8_1 * bq8_1, const int & kbx, const int & iqs) { return vec_dot_q5_K_q8_1(vbq, bq8_1, kbx, iqs); } };
-+template <> struct mmvq_x<GGML_TYPE_Q6_K> { static constexpr int vdr = VDR_Q6_K_Q8_1_MMVQ; static constexpr int bs = 210;
++template <> struct mmvq_x<GGML_TYPE_Q6_K> { [[maybe_unused]] static constexpr int vdr __attribute__((unused)) = VDR_Q6_K_Q8_1_MMVQ; static constexpr int bs = 210;
 +    static __device__ __forceinline__ float f(const void * vbq, const block_q8_1 * bq8_1, const int & kbx, const int & iqs) { return vec_dot_q6_K_q8_1(vbq, bq8_1, kbx, iqs); } };
 +
 +// mul_mat_vec_q, ncols_dst = 1, 4 warps: one output row from one warp. Lane l plays thread l of each of the 4 warps.
@@ -171,7 +171,7 @@ index 000000000..7919dad6b
 +}
 +
 +// mul_mat_vec_f<float, float, ncols_dst = 1, block_size = 256>, K = 2048: one output row from one warp
-+__device__ __forceinline__ float mmvf_row(const float * x, const float * y, const int lane) {
++[[maybe_unused]] __device__ __forceinline__ float mmvf_row(const float * x, const float * y, const int lane) {
 +    constexpr int block_size = 256, ncols2 = D / 2;
 +    const float2 * x2 = (const float2 *) x;
 +    const float2 * y2 = (const float2 *) y;

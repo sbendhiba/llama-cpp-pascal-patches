@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
-index 7919dad..026423a 100644
+index 7919dad6b..026423aba 100644
 --- a/ggml/src/ggml-cuda/p60-mega-x.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-x.cu
 @@ -3,6 +3,7 @@
@@ -255,7 +255,7 @@ index 7919dad..026423a 100644
 +}
 +
  // mul_mat_vec_f<float, float, ncols_dst = 1, block_size = 256>, K = 2048: one output row from one warp
- __device__ __forceinline__ float mmvf_row(const float * x, const float * y, const int lane) {
+ [[maybe_unused]] __device__ __forceinline__ float mmvf_row(const float * x, const float * y, const int lane) {
      constexpr int block_size = 256, ncols2 = D / 2;
 @@ -256,22 +490,109 @@ struct moe_x_params {
      block_q8_1 * eact;   // [T][NU][FF/32] expert swiglu (q8_1)
@@ -338,7 +338,7 @@ index 7919dad..026423a 100644
 +    }
 +}
 +
-+constexpr int Q8C = 32*34;                  // a 1024-wide q8_0 chunk (half of a 2048 row)
++[[maybe_unused]] constexpr int Q8C = 32*34; // a 1024-wide q8_0 chunk (half of a 2048 row)
 +constexpr int YQ_BYTES  = TMAX*(D/QK8_1)*sizeof(block_q8_1);
 +constexpr int YT_BYTES  = TMAX*(D/QK8_1)*(sizeof(float) + 4*sizeof(float));       // d8 + s2 tables of yq
 +constexpr int ET_BYTES  = TMAX*NU*(FF/QK8_1)*(sizeof(float) + 4*sizeof(float));  // d8 + s2 tables of eact

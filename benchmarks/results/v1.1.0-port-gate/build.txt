@@ -1,0 +1,12 @@
+stock build:
+[100%] Linking CXX executable ../bin/test-chat
+[100%] Built target test-chat
+STOCK_BUILD_DONE
+patched final rebuild warnings:
+0
+[ 99%] Built target llama-server
+[100%] Built target llama-app
+[100%] Built target llama-cli
+0, Tesla P100-PCIE-16GB, 185.00 W, 39
+1, Tesla P100-PCIE-16GB, 185.00 W, 35
+2, Tesla P100-PCIE-16GB, 185.00 W, 33

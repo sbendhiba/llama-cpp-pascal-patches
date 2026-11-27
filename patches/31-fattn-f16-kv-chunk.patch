@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/fattn-common.cuh b/ggml/src/ggml-cuda/fattn-common.cuh
-index 6667ca400..ae7994e55 100644
+index 59fd16abd..18c322f9b 100644
 --- a/ggml/src/ggml-cuda/fattn-common.cuh
 +++ b/ggml/src/ggml-cuda/fattn-common.cuh
-@@ -51,8 +51,39 @@ struct ggml_cuda_flash_attn_ext_f16_extra_data {
+@@ -58,8 +58,39 @@ struct ggml_cuda_flash_attn_ext_f16_extra_data {
      uintptr_t end;
  };
  
@@ -43,7 +43,7 @@ index 6667ca400..ae7994e55 100644
      GGML_ASSERT(dst->op == GGML_OP_FLASH_ATTN_EXT);
  
      const ggml_tensor * K = dst->src[1];
-@@ -69,7 +100,7 @@ static inline ggml_cuda_flash_attn_ext_f16_extra_data ggml_cuda_flash_attn_ext_g
+@@ -76,7 +107,7 @@ static inline ggml_cuda_flash_attn_ext_f16_extra_data ggml_cuda_flash_attn_ext_g
      if (need_f16_K && K->type != GGML_TYPE_F16) {
          data.end = GGML_PAD(data.end, 128);
          data.K   = data.end;
@@ -52,7 +52,7 @@ index 6667ca400..ae7994e55 100644
      }
  
      if (need_f16_V && V->type != GGML_TYPE_F16) {
-@@ -78,7 +109,7 @@ static inline ggml_cuda_flash_attn_ext_f16_extra_data ggml_cuda_flash_attn_ext_g
+@@ -85,7 +116,7 @@ static inline ggml_cuda_flash_attn_ext_f16_extra_data ggml_cuda_flash_attn_ext_g
          } else {
              data.end = GGML_PAD(data.end, 128);
              data.V   = data.end;
@@ -61,7 +61,7 @@ index 6667ca400..ae7994e55 100644
          }
      }
  
-@@ -1028,6 +1059,89 @@ static __global__ void flash_attn_combine_results(
+@@ -1282,6 +1313,89 @@ static __global__ void flash_attn_combine_results(
      dst[tid] = VKQ_numerator / VKQ_denominator;
  }
  
@@ -148,10 +148,10 @@ index 6667ca400..ae7994e55 100644
 +    }
 +}
 +
- template <int DV, int ncols1, int ncols2>
+ template <int DV, int ncols1, int ncols2, typename T_K_stride, typename T_V_stride>
  void launch_fattn(
-     ggml_backend_cuda_context & ctx, ggml_tensor * dst, fattn_kernel_t fattn_kernel, const int nwarps, const size_t nbytes_shared,
-@@ -1067,8 +1181,12 @@ void launch_fattn(
+     ggml_backend_cuda_context & ctx, ggml_tensor * dst, fattn_kernel_t fattn_kernel,
+@@ -1322,8 +1436,12 @@ void launch_fattn(
      const int cc  = ggml_cuda_info().devices[id].cc;
      const int nsm = ggml_cuda_info().devices[id].nsm;
  
@@ -165,7 +165,7 @@ index 6667ca400..ae7994e55 100644
  
      ggml_cuda_pool_alloc<int>    KV_max(pool);
      ggml_cuda_pool_alloc<float>  dst_tmp(pool);
-@@ -1084,7 +1202,14 @@ void launch_fattn(
+@@ -1339,7 +1457,14 @@ void launch_fattn(
      size_t nb22 = V->nb[2];
      size_t nb23 = V->nb[3];
  
@@ -181,7 +181,7 @@ index 6667ca400..ae7994e55 100644
          const size_t bs = ggml_blck_size(K->type);
          const size_t ts = ggml_type_size(K->type);
  
-@@ -1112,7 +1237,7 @@ void launch_fattn(
+@@ -1367,7 +1492,7 @@ void launch_fattn(
          K_data = (char *) K_f16;
      }
  
@@ -190,7 +190,7 @@ index 6667ca400..ae7994e55 100644
          if (V_is_K_view) {
              V_data = K_data;
              nb21   = nb11;
-@@ -1182,10 +1307,12 @@ void launch_fattn(
+@@ -1445,10 +1570,12 @@ void launch_fattn(
          const int iter_k = n_kv_cols / FATTN_KQ_STRIDE;
  
          KV_max.alloc(ne_KV_max);
@@ -207,7 +207,7 @@ index 6667ca400..ae7994e55 100644
      }
  
      // K/V are shared by all slices when read through kv_rows
-@@ -1200,7 +1327,7 @@ void launch_fattn(
+@@ -1463,7 +1590,7 @@ void launch_fattn(
      GGML_ASSERT(max_blocks_per_sm > 0);
      int parallel_blocks = max_blocks_per_sm;
  
@@ -216,7 +216,7 @@ index 6667ca400..ae7994e55 100644
      const int ntiles_KV = (n_kv + nbatch_fa - 1) / nbatch_fa; // Max. number of parallel blocks limited by KV cache length.
  
      dim3 blocks_num;
-@@ -1276,6 +1403,10 @@ void launch_fattn(
+@@ -1539,6 +1666,10 @@ void launch_fattn(
              }
          }
  
@@ -227,7 +227,7 @@ index 6667ca400..ae7994e55 100644
          blocks_num.x = ntiles_x;
          blocks_num.y = parallel_blocks;
          blocks_num.z = ntiles_z_gqa*K->ne[2]*Q->ne[3];
-@@ -1309,6 +1440,110 @@ void launch_fattn(
+@@ -1572,6 +1703,121 @@ void launch_fattn(
  
      GGML_ASSERT(block_dim.x % warp_size == 0);
  
@@ -282,10 +282,10 @@ index 6667ca400..ae7994e55 100644
 +                }
 +            }
 +
-+            const char * mask_chunk = nullptr;
++            const half * mask_chunk = nullptr;
 +            if (mask) {
 +                GGML_ASSERT(mask->nb[0] == sizeof(half));
-+                mask_chunk = (const char *) mask->data + kv0*sizeof(half);
++                mask_chunk = (const half *) mask->data + kv0;
 +            }
 +            // The pool frees in LIFO order, so KV_max is allocated above for the chunked path too
 +            // (it is re-scanned per chunk here).
@@ -304,21 +304,32 @@ index 6667ca400..ae7994e55 100644
 +            }
 +
 +            ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(blocks_num, block_dim, nbytes_shared, main_stream);
++            GGML_ASSERT(nb11c % sizeof(T_K_stride) == 0);
++            GGML_ASSERT(nb12c % sizeof(T_K_stride) == 0);
++            GGML_ASSERT(nb13c % sizeof(T_K_stride) == 0);
++            GGML_ASSERT(nb21c % sizeof(T_V_stride) == 0);
++            GGML_ASSERT(nb22c % sizeof(T_V_stride) == 0);
++            GGML_ASSERT(nb23c % sizeof(T_V_stride) == 0);
++
 +            ggml_cuda_kernel_launch(fattn_kernel, launch_params,
-+                (const char *) Q->data,
++                (const float2 *) Q->data,
 +                K_chunk,
 +                V_chunk,
 +                mask_chunk,
-+                ic == 0 && sinks ? ((const char *) sinks->data) : nullptr,
++                ic == 0 && sinks ? ((const float *) sinks->data) : nullptr,
 +                KV_max.ptr,
 +                (const int *) nullptr, // kv_rows: unreachable on the chunk path, see the gate above
 +                dst_tmp.ptr, dst_tmp_meta.ptr,
 +                scale, max_bias, m0, m1, n_head_log2, logit_softcap,
-+                Q->ne[0], ne01,     Q->ne[2], Q->ne[3], Q->nb[1], Q->nb[2], Q->nb[3],
-+                K->ne[0], (int32_t) kvn, K->ne[2], K->ne[3], nb11c, nb12c, nb13c,
-+                nb21c, nb22c, nb23c,
++                Q->ne[0], ne01, Q->ne[2], Q->ne[3],
++                int32_t(Q->nb[1] / sizeof(float2)), int32_t(Q->nb[2] / sizeof(float2)), int32_t(Q->nb[3] / sizeof(float2)),
++                K->ne[0], (int32_t) kvn, K->ne[2], K->ne[3],
++                int32_t(nb11c / sizeof(T_K_stride)), int32_t(nb12c / sizeof(T_K_stride)), int64_t(nb13c / sizeof(T_K_stride)),
++                int32_t(nb21c / sizeof(T_V_stride)), int32_t(nb22c / sizeof(T_V_stride)), int64_t(nb23c / sizeof(T_V_stride)),
 +                mask ? mask->ne[1] : 0, mask ? mask->ne[2] : 0, mask ? mask->ne[3] : 0,
-+                mask ? mask->nb[1] : 0, mask ? mask->nb[2] : 0, mask ? mask->nb[3] : 0
++                mask ? int32_t(mask->nb[1] / sizeof(half)) : 0,
++                mask ? int64_t(mask->nb[2] / sizeof(half)) : 0,
++                mask ? int64_t(mask->nb[3] / sizeof(half)) : 0
 +            );
 +            CUDA_CHECK(cudaGetLastError());
 +
@@ -337,12 +348,12 @@ index 6667ca400..ae7994e55 100644
 +
      ggml_cuda_kernel_launch_params launch_params = ggml_cuda_kernel_launch_params(blocks_num, block_dim, nbytes_shared, main_stream);
      ggml_cuda_kernel_launch(fattn_kernel, launch_params,
-         (const char *) Q->data,
+         (const float2 *) Q->data,
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index cf44ab4f5..3ea2f063d 100644
+index d1cdcd856..695912d2e 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
-@@ -810,8 +810,10 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+@@ -833,8 +833,10 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
              break;
      }
  

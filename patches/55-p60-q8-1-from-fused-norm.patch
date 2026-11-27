@@ -144,10 +144,10 @@ index c63ae5178..e673e4955 100644
  
  bool ggml_cuda_p60_add_rms_norm_mul(ggml_backend_cuda_context & ctx, ggml_tensor * add0, ggml_tensor * add1,
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index d8d6dee1b..531c7676d 100644
+index d4b1065ad..01202fc61 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -1741,7 +1741,19 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1837,7 +1837,19 @@ void ggml_cuda_mul_mat_vec_q(
                           ctx.q8_1_cache_s[2]   == s12 &&
                           ctx.q8_1_cache_s[3]   == s13;
  

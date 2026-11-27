@@ -1,16 +1,16 @@
 diff --git a/src/llama-model.cpp b/src/llama-model.cpp
-index 7c75ab55e..5b72e163d 100644
+index 72ad1b0e3..0a39ebc05 100644
 --- a/src/llama-model.cpp
 +++ b/src/llama-model.cpp
-@@ -31,6 +31,7 @@
- #include <cstdint>
+@@ -32,6 +32,7 @@
+ #include <cstdlib>
  #include <cstring>
  #include <cmath>
 +#include <fstream>
  #include <functional>
  #include <map>
  #include <numeric>
-@@ -2168,9 +2169,171 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
+@@ -2336,9 +2337,171 @@ bool llama_model_base::load_tensors(llama_model_loader & ml) {
  
      load_tensors_hadamard();
  
@@ -183,10 +183,10 @@ index 7c75ab55e..5b72e163d 100644
  void llama_model_base::load_hparams_hadamard(llama_model_loader & ml) {
      uint32_t hadamard_version = 0;
 diff --git a/src/llama-model.h b/src/llama-model.h
-index 1b7ea1ce7..357865726 100644
+index 62fbda68a..838498ef5 100644
 --- a/src/llama-model.h
 +++ b/src/llama-model.h
-@@ -807,6 +807,15 @@ struct llama_model {
+@@ -886,6 +886,15 @@ struct llama_model {
      struct ggml_tensor * output_s    = nullptr;
      struct ggml_tensor * output_in_s = nullptr;
  
@@ -202,7 +202,7 @@ index 1b7ea1ce7..357865726 100644
      // NextN/MTP model-level projections
      struct ggml_tensor * nextn_proj_pre  = nullptr;
      struct ggml_tensor * nextn_proj_post = nullptr;
-@@ -1010,6 +1019,10 @@ struct llama_model {
+@@ -1107,6 +1116,10 @@ struct llama_model {
      virtual void load_vocab  (llama_model_loader & ml) = 0;
      virtual bool load_tensors(llama_model_loader & ml) = 0; // returns false if cancelled by progress_callback
  

@@ -24,10 +24,10 @@ index 000000000..9818ecca8
 +        ? ggml_cuda_active_tokens_n : n;
 +}
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 6448e4191..bfaf03120 100644
+index ed641fc2e..1f46147a2 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1538,6 +1538,26 @@ struct ggml_backend_cuda_context {
+@@ -1584,6 +1584,26 @@ struct ggml_backend_cuda_context {
  
      ~ggml_backend_cuda_context();
  
@@ -55,7 +55,7 @@ index 6448e4191..bfaf03120 100644
          if (streams[device][stream] == nullptr) {
              ggml_cuda_set_device(device);
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 28a4dd75d..da9ac0983 100644
+index 0d06a90ed..cd1bdb937 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -36,6 +36,7 @@
@@ -66,7 +66,7 @@ index 28a4dd75d..da9ac0983 100644
  #include "ggml-cuda/mmvq-p60.cuh"
  #include "ggml-cuda/p60-mega.cuh"
  #include "ggml-cuda/p60-mega-x.cuh"
-@@ -793,6 +794,7 @@ ggml_backend_cuda_context::ggml_backend_cuda_context(int device) :
+@@ -869,6 +870,7 @@ ggml_backend_cuda_context::ggml_backend_cuda_context(int device) :
      device(device),
      name(GGML_CUDA_NAME + std::to_string(device)),
      concurrent_stream_context(std::make_unique<ggml_cuda_stream_context>()) {
@@ -74,7 +74,7 @@ index 28a4dd75d..da9ac0983 100644
  }
  
  #ifdef USE_CUDA_GRAPH
-@@ -3323,6 +3325,13 @@ static bool ggml_cuda_graph_update_required(ggml_backend_cuda_context * cuda_ctx
+@@ -3440,6 +3442,13 @@ static bool ggml_cuda_graph_update_required(ggml_backend_cuda_context * cuda_ctx
      const void * graph_key = ggml_cuda_graph_get_key(cgraph);
      ggml_cuda_graph * graph = cuda_ctx->cuda_graph(graph_key);
  
@@ -88,7 +88,7 @@ index 28a4dd75d..da9ac0983 100644
      if (cgraph->uid != 0 &&
          cgraph->uid == graph->uid) {
          if (ggml_cuda_graph_debug_enabled()) {
-@@ -6740,6 +6749,9 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -6954,6 +6963,9 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      // is unsafe.  The record is cleared per graph computation.
      const bool                   allow_defer = stream_ctx.concurrent_events.empty();
      cuda_ctx->gdn_gather_reset_graph();
@@ -113,10 +113,10 @@ index 3c55097bc..640a6be8f 100644
      struct node_properties {
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 new file mode 100644
-index 000000000..3eb2b217a
+index 000000000..27904e1c6
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-@@ -0,0 +1,2353 @@
+@@ -0,0 +1,2354 @@
 +#include "mmvq.cuh"
 +#include "mmvq-p100-body.cuh"
 +#include "quantize.cuh"
@@ -130,10 +130,11 @@ index 000000000..3eb2b217a
 +int ggml_cuda_active_tokens_n    = 0;
 +int ggml_cuda_active_tokens_full = 0;
 +
-+// Patch 90 runtime kill switch: default ON; GGML_CUDA_MMVQ_P100_BODY=0 uses our mmvq.cu.
++// Patch 90 runtime kill switch: default ON on Pascal; other architectures keep upstream dispatch.
 +bool ggml_cuda_mmvq_p100_body_enabled() {
 +    const char * e = getenv("GGML_CUDA_MMVQ_P100_BODY");
-+    return e == nullptr || atoi(e) != 0;
++    const int cc = ggml_cuda_info().devices[ggml_cuda_get_device()].cc;
++    return cc == GGML_CUDA_CC_PASCAL && (e == nullptr || atoi(e) != 0);
 +}
 +
 +#include <cstdint>
@@ -146,7 +147,7 @@ index 000000000..3eb2b217a
 +// only enabled on DGX Spark, where it is a gain on every type below. On the higher-bandwidth parts the kernel
 +// has little exposed latency left to hide and the extra requests cost more than they save.
 +// For perf data, see https://github.com/ggml-org/llama.cpp/pull/26705#issuecomment-5569335031
-+#if __CUDA_ARCH__ == GGML_CUDA_CC_DGX_SPARK
++#if __CUDA_ARCH__ == GGML_CUDA_CC_GB10
 +// returns true only for those quants that benefit from prefetch and false otherwise
 +static constexpr __host__ __device__ bool mmvq_should_prefetch(ggml_type type) {
 +    switch (type) {
@@ -426,7 +427,7 @@ index 000000000..3eb2b217a
 +    return MMVQ_PARAMETERS_GCN;
 +#elif __CUDA_ARCH__ >= GGML_CUDA_CC_VOLTA && __CUDA_ARCH__ < GGML_CUDA_CC_AMPERE
 +    return MMVQ_PARAMETERS_TURING;
-+#elif __CUDA_ARCH__ == GGML_CUDA_CC_DGX_SPARK
++#elif __CUDA_ARCH__ == GGML_CUDA_CC_GB10
 +    return MMVQ_PARAMETERS_GB10;
 +#else
 +    return MMVQ_PARAMETERS_GENERIC;
@@ -449,7 +450,7 @@ index 000000000..3eb2b217a
 +    if (GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) >= GGML_CUDA_CC_VOLTA && ggml_cuda_highest_compiled_arch(cc) < GGML_CUDA_CC_AMPERE) {
 +        return MMVQ_PARAMETERS_TURING;
 +    }
-+    if (GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) == GGML_CUDA_CC_DGX_SPARK) {
++    if (GGML_CUDA_CC_IS_NVIDIA(cc) && ggml_cuda_highest_compiled_arch(cc) == GGML_CUDA_CC_GB10) {
 +        return MMVQ_PARAMETERS_GB10;
 +    }
 +    return MMVQ_PARAMETERS_GENERIC;
@@ -673,7 +674,7 @@ index 000000000..3eb2b217a
 +                return ne11 <= MMVQ_MAX_BATCH_SIZE;
 +        }
 +    }
-+    if (GGML_CUDA_CC_IS_NVIDIA(cc) && cc == GGML_CUDA_CC_DGX_SPARK) {
++    if (GGML_CUDA_CC_IS_NVIDIA(cc) && cc == GGML_CUDA_CC_GB10) {
 +        switch (type) { // tuned on DGX Spark GB10
 +            case GGML_TYPE_Q2_K:
 +                return ne11 <= 6;
@@ -939,7 +940,7 @@ index 000000000..3eb2b217a
 +}
 +
 +// Low bit types load few weight bytes per thread, a second row per block shares the q8_1 loads and adds memory parallelism.
-+static constexpr __host__ __device__ bool mmvq_two_rows_ncols1(ggml_type type) {
++[[maybe_unused]] static constexpr __host__ __device__ bool mmvq_two_rows_ncols1(ggml_type type) {
 +    switch (type) {
 +        case GGML_TYPE_Q1_0:
 +        case GGML_TYPE_Q2_K:
@@ -1308,7 +1309,7 @@ index 000000000..3eb2b217a
 +            if (kbx < blocks_per_row_x) {
 +                const int kby = kbx * (qk/QK8_1); // y block index that aligns with kbx
 +
-+    #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == GGML_CUDA_CC_DGX_SPARK
++    #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == GGML_CUDA_CC_GB10
 +            // start the next iterations' weight loads early
 +            if constexpr (mmvq_should_prefetch(type)) {
 +            // loop iterations, not blocks; q3_K and q6_K keep the distance in blocks they had with vdr 1
@@ -1431,7 +1432,7 @@ index 000000000..3eb2b217a
 +            if (kbx < blocks_per_row_x) {
 +                const int kby = kbx * (qk/QK8_1); // y block index that aligns with kbx
 +
-+    #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == GGML_CUDA_CC_DGX_SPARK
++    #if defined(__CUDA_ARCH__) && __CUDA_ARCH__ == GGML_CUDA_CC_GB10
 +            // start the next iterations' weight loads early
 +            if constexpr (mmvq_should_prefetch(type)) {
 +            // loop iterations, not blocks; q3_K and q6_K keep the distance in blocks they had with vdr 1
@@ -2493,7 +2494,7 @@ index 000000000..28ea04cbe
 +    const char * src1_ddq_i, float * dst_dd_i, const int64_t row_low, const int64_t row_high, const int64_t src1_ncols,
 +    const int64_t src1_padded_row_size, cudaStream_t stream);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 42df1261e..12c7f90f5 100644
+index f18041be9..ca4277b5b 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -1,4 +1,5 @@
@@ -2502,7 +2503,7 @@ index 42df1261e..12c7f90f5 100644
  #include "mmvq-f16-sm60.cuh"
  #include "mmvq-p60.cuh"
  #include "quantize.cuh"
-@@ -338,6 +339,9 @@ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
+@@ -350,6 +351,9 @@ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
  }
  
  bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
@@ -2512,7 +2513,7 @@ index 42df1261e..12c7f90f5 100644
      if (!ggml_is_quantized(type)) {
          return false;
      }
-@@ -1867,6 +1871,11 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1963,6 +1967,11 @@ void ggml_cuda_mul_mat_vec_q(
      GGML_ASSERT(        dst->type  == GGML_TYPE_F32);
      GGML_ASSERT(!ids || ids->type  == GGML_TYPE_I32); // Optional, used for batched GGML_MUL_MAT_ID.
  
@@ -2524,7 +2525,7 @@ index 42df1261e..12c7f90f5 100644
      // GGML_CUDA_P60_EXACT: run a multi-token MUL_MAT_ID one token at a time, so each token is bit-identical to decode.
      // The multi-token MoE kernel uses one warp per token and sums K in another order for some types.
      if (ids && dst->ne[2] > 1 && ctx.p60_exact) {
-@@ -2104,6 +2113,11 @@ void ggml_cuda_op_mul_mat_vec_q(
+@@ -2200,6 +2209,11 @@ void ggml_cuda_op_mul_mat_vec_q(
      const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst, const char * src0_dd_i, const float * src1_ddf_i,
      const char * src1_ddq_i, float * dst_dd_i, const int64_t row_low, const int64_t row_high, const int64_t src1_ncols,
      const int64_t src1_padded_row_size, cudaStream_t stream) {

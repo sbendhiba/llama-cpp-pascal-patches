@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 3b9f0b570..dce056a0d 100644
+index 637ae5b20..0f7a2a140 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
 @@ -36,6 +36,7 @@
@@ -10,7 +10,7 @@ index 3b9f0b570..dce056a0d 100644
  #include "ggml-cuda/moe-weighted-reduction.cuh"
  #include "ggml-cuda/norm.cuh"
  #include "ggml-cuda/opt-step-adamw.cuh"
-@@ -4692,6 +4693,19 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+@@ -4883,6 +4884,19 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
  
      ggml_tensor * node = cgraph->nodes[i];
  
@@ -251,10 +251,10 @@ index cf1018e21..e43263061 100644
 +bool ggml_cuda_p60_add_rms_norm_mul(ggml_backend_cuda_context & ctx, ggml_tensor * add0, ggml_tensor * add1,
 +    const ggml_tensor * rms_norm, ggml_tensor * mul_tensor);
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index a5110089a..53665306a 100644
+index c9a2134c8..828b2fb65 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -5969,6 +5969,67 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
+@@ -6731,6 +6731,67 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
      }
  };
  
@@ -322,8 +322,8 @@ index a5110089a..53665306a 100644
  // SWIGLU feeding a matmul (ffn_down): on sm_60 with GGML_CUDA_P60_MMVQ=1 the fused swiglu fills the mmvq-p60
  // activation cache with one row per expert slot, and the matmul reads it from there
  struct test_p60_glu_matmul : public test_case {
-@@ -11931,6 +11992,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
-     test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_F32, GGML_TYPE_F32, 16, 8, false, 8256, 32832, 64));
+@@ -13238,6 +13299,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+     test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_F16, GGML_TYPE_F32, 160, 8, true, 4096, 32, 7168));
  #endif
  
 +    // mmvq-p60: residual adds fused into the RMS norm that follows

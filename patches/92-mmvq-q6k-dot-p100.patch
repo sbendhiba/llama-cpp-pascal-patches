@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index 2624a6e..e93b202 100644
+index 5a4dfcf68..ec43042fa 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-@@ -108,7 +108,12 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
+@@ -109,7 +109,12 @@ static constexpr __device__ vec_dot_q_cuda_t get_vec_dot_q_cuda(ggml_type type)
          case GGML_TYPE_Q4_K:    return vec_dot_q4_K_q8_1;
          case GGML_TYPE_Q5_K:    return vec_dot_q5_K_q8_1;
  #endif
@@ -15,7 +15,7 @@ index 2624a6e..e93b202 100644
          case GGML_TYPE_IQ2_XXS: return vec_dot_iq2_xxs_q8_1;
          case GGML_TYPE_IQ2_XS:  return vec_dot_iq2_xs_q8_1;
          case GGML_TYPE_IQ2_S:   return vec_dot_iq2_s_q8_1;
-@@ -182,7 +187,12 @@ static constexpr __host__ __device__ int get_vdr_mmvq(ggml_type type) {
+@@ -183,7 +188,12 @@ static constexpr __host__ __device__ int get_vdr_mmvq(ggml_type type) {
          case GGML_TYPE_Q4_K:    return VDR_Q4_K_Q8_1_MMVQ;
          case GGML_TYPE_Q5_K:    return VDR_Q5_K_Q8_1_MMVQ;
  #endif
@@ -28,7 +28,7 @@ index 2624a6e..e93b202 100644
          case GGML_TYPE_IQ2_XXS: return VDR_IQ2_XXS_Q8_1_MMVQ;
          case GGML_TYPE_IQ2_XS:  return VDR_IQ2_XS_Q8_1_MMVQ;
          case GGML_TYPE_IQ2_S:   return VDR_IQ2_S_Q8_1_MMVQ;
-@@ -475,7 +485,7 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
+@@ -476,7 +486,7 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
      }
  }
  
@@ -37,12 +37,12 @@ index 2624a6e..e93b202 100644
      static const int ov = [] {
          const char * e = getenv("LLAMA_MMVQ_MMID_MAX");
          const int v = e ? atoi(e) : 0;
-@@ -486,13 +496,13 @@ int ggml_cuda_mmvq_mmid_override_p100() {
+@@ -487,13 +497,13 @@ int ggml_cuda_mmvq_mmid_override_p100() {
      return ov;
  }
  
 -int ggml_cuda_mmvq_mmid_cap_p100() {
-+static int ggml_cuda_mmvq_mmid_cap_p100() {
++[[maybe_unused]] static int ggml_cuda_mmvq_mmid_cap_p100() {
      const int ov = ggml_cuda_mmvq_mmid_override_p100();
      return ov > MMVQ_MAX_BATCH_SIZE ? ov : MMVQ_MAX_BATCH_SIZE;
  }
@@ -53,7 +53,7 @@ index 2624a6e..e93b202 100644
      // NVIDIA: P100, Volta, Ada Lovelace, and Blackwell always use MMVQ for MUL_MAT_ID.
      if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
          if (cc == GGML_CUDA_CC_PASCAL || cc == GGML_CUDA_CC_VOLTA || cc >= GGML_CUDA_CC_ADA_LOVELACE) {
-@@ -834,7 +844,7 @@ static constexpr __host__ __device__ bool mmvq_two_rows_ncols1(ggml_type type) {
+@@ -835,7 +845,7 @@ static constexpr __host__ __device__ bool mmvq_two_rows_ncols1(ggml_type type) {
      }
  }
  
@@ -62,7 +62,7 @@ index 2624a6e..e93b202 100644
      if (table_id == MMVQ_PARAMETERS_GENERIC || table_id == MMVQ_PARAMETERS_GCN || table_id == MMVQ_PARAMETERS_TURING || table_id == MMVQ_PARAMETERS_GB10) {
          switch (ncols_dst) {
              case 1:
-@@ -2286,7 +2296,7 @@ static int64_t ggml_cuda_mmvq_chunk_width(const ggml_type type) {
+@@ -2287,7 +2297,7 @@ static int64_t ggml_cuda_mmvq_chunk_width(const ggml_type type) {
      return type == GGML_TYPE_Q6_K || type == GGML_TYPE_Q5_K ? 5 : MMVQ_MAX_BATCH_SIZE;
  }
  
@@ -71,26 +71,26 @@ index 2624a6e..e93b202 100644
      static const int64_t max_cols = [] {
          const char * s = getenv("GGML_CUDA_MMVQ_CHUNK_MAX");
          return std::min(s ? (int64_t) atoi(s) : (int64_t) 28, 5*MMVQ_CHUNK_MAX_CHUNKS);
-@@ -2304,7 +2314,7 @@ bool ggml_cuda_mmvq_chunked_ok(const int cc, const ggml_tensor * src0, const ggm
+@@ -2305,7 +2315,7 @@ bool ggml_cuda_mmvq_chunked_ok(const int cc, const ggml_tensor * src0, const ggm
  static void ggml_cuda_mul_mat_vec_q_chunks(ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
                                             const ggml_tensor * src1, ggml_tensor * dst);
  
 -bool ggml_cuda_mul_mat_vec_q_chunked(ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
-+static bool ggml_cuda_mul_mat_vec_q_chunked(ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
++[[maybe_unused]] static bool ggml_cuda_mul_mat_vec_q_chunked(ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
                                       const ggml_tensor * src1, ggml_tensor * dst) {
      if (!ggml_cuda_mmvq_chunked_ok(ggml_cuda_info().devices[ctx.device].cc, src0, src1, dst)) {
          return false;
-@@ -2315,7 +2325,7 @@ bool ggml_cuda_mul_mat_vec_q_chunked(ggml_backend_cuda_context & ctx, const ggml
+@@ -2316,7 +2326,7 @@ bool ggml_cuda_mul_mat_vec_q_chunked(ggml_backend_cuda_context & ctx, const ggml
  
  // A quantized src0 whose rows are a view (non-contiguous) with no non-contiguous fp16 converter cannot
  // take the cuBLAS path; the mat-vec kernels read strided rows, so run it as mat-vec column chunks.
 -bool ggml_cuda_mul_mat_vec_q_chunked_strided(ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
-+static bool ggml_cuda_mul_mat_vec_q_chunked_strided(ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
++[[maybe_unused]] static bool ggml_cuda_mul_mat_vec_q_chunked_strided(ggml_backend_cuda_context & ctx, const ggml_tensor * src0,
                                               const ggml_tensor * src1, ggml_tensor * dst) {
      const int64_t n = src1->ne[1];
      if (!ggml_is_quantized(src0->type) || ggml_is_contiguously_allocated(src0) ||
 diff --git a/ggml/src/ggml-cuda/vecdotq-p100.cuh b/ggml/src/ggml-cuda/vecdotq-p100.cuh
-index be66bc4..b5e96f6 100644
+index be66bc4e6..b5e96f6b5 100644
 --- a/ggml/src/ggml-cuda/vecdotq-p100.cuh
 +++ b/ggml/src/ggml-cuda/vecdotq-p100.cuh
 @@ -575,3 +575,52 @@ static __device__ __forceinline__ float vec_dot_iq4_xs_q8_1_p100(

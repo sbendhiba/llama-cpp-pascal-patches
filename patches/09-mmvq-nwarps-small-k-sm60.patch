@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 5fb41a251..d09017be5 100644
+index 5115a848e..1b2aa9e55 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -446,8 +446,32 @@ static constexpr __device__ int get_mmvq_mmid_max_batch_for_device() {
+@@ -477,8 +477,32 @@ static constexpr __device__ int get_mmvq_mmid_max_batch_for_device() {
  #endif
  }
  
@@ -11,7 +11,7 @@ index 5fb41a251..d09017be5 100644
      if (table_id == MMVQ_PARAMETERS_GENERIC) {
 +        // On pre-Turing NVIDIA the block is 4 warps wide regardless of K, but
 +        // a thread only enters the K loop if tid/(qi/vdr) < ncols_x/qk, so a small K leaves the tail
-+        // of the block idle for the whole kernel.  Measured on GP100 over a Qwen3.5-MoE decode step
++        // of the block idle for the whole kernel. Measured on GP100 over a Qwen3.5-MoE decode step
 +        // (nvprof, single-token MUL_MAT_ID launches, us per launch):
 +        //
 +        //   type     K     threads busy   4 warps   this patch
@@ -22,10 +22,10 @@ index 5fb41a251..d09017be5 100644
 +        //   Q2_K     2048  128 of 128       unchanged, the block is already full
 +        //
 +        // small_k now carries the warp count the host computed as "just enough to cover K" (clamped
-+        // to the 1 / 2 / 4 variants that are instantiated), so the
-+        // idle tail is never launched; 0 keeps the table value.  End to end this is +1.29% on MoE
-+        // decode (realistic sampler, thermal cooldown, interleaved arms) and +0.12% on the dense 9B,
-+        // with prefill and the speculative acceptance rate unchanged.
++        // to the 1 / 2 / 4 variants that are instantiated), so the idle tail is never launched; 0 keeps
++        // the table value. End to end this is +1.29% on MoE decode (realistic sampler, thermal
++        // cooldown, interleaved arms) and +0.12% on the dense 9B, with prefill and the speculative
++        // acceptance rate unchanged.
 +        //
 +        // The gain is smaller than the idle-thread ratio suggests because occupancy here is limited
 +        // by REGISTERS, not by the block or thread cap: these kernels use 94-140 registers per
@@ -36,35 +36,36 @@ index 5fb41a251..d09017be5 100644
          switch (ncols_dst) {
              case 1:
              case 2:
-@@ -579,10 +603,17 @@ static constexpr __host__ __device__ int calc_nwarps(ggml_type type, int ncols_d
- // two rows (Q1_0, Q2_K, Q3_K, IQ1_S, IQ1_M) is not used here: the 4 is the value this table was
- // measured at, and keeping one value for the whole table is what those benchmarks ran.
+@@ -640,10 +664,17 @@ static constexpr __host__ __device__ bool mmvq_two_rows_ncols1(ggml_type type) {
+     }
+ }
  
 -static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int ncols_dst, int table_id, bool small_k = false, int nwarps = 1) {
 +static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int ncols_dst, int table_id, int small_k = 0, int nwarps = 1) {
-     if (table_id == MMVQ_PARAMETERS_GENERIC || table_id == MMVQ_PARAMETERS_GCN || table_id == MMVQ_PARAMETERS_TURING || table_id == MMVQ_PARAMETERS_GB10) {
+     if (table_id == MMVQ_PARAMETERS_GENERIC || table_id == MMVQ_PARAMETERS_GCN || table_id == MMVQ_PARAMETERS_TURING || table_id == MMVQ_PARAMETERS_GB10 || table_id == MMVQ_PARAMETERS_RDNA1) {
          switch (ncols_dst) {
              case 1:
 +                if (table_id == MMVQ_PARAMETERS_GENERIC) {
-+                    // 4 rows per block is the measured optimum here and is
-+                    // independent of the warp count, so small_k (now a warp-count override) must
-+                    // not pull this back to nwarps.  This is the same value the small_k and the
-+                    // non-small_k branch both produced before that change.
++                    // 4 rows per block is the measured optimum here and is independent of the warp
++                    // count, so small_k (now a warp-count override) must not pull this back to
++                    // nwarps. This is the same value the small_k and non-small_k branches both
++                    // produced before that change.
 +                    return 4;
 +                }
                  if (small_k) {
                      return nwarps;
                  }
-@@ -595,7 +626,7 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
-                 // so several rows per block pay off.  Decode sweep (9B Q4_0, llama-bench tg32):
+@@ -656,9 +687,6 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
+                 // so several rows per block pay off. Decode sweep (9B Q4_0, llama-bench tg32):
                  // 1 -> 46.9 / 2 -> 54.1 (+15.4%) / 4 -> 57.7 (+23.0%) / 8 -> 57.2 t/s.
                  // Turing+ / GCN are not measured here and keep the upstream value.
--                return table_id == MMVQ_PARAMETERS_GENERIC ? 4 : 1;
-+                return 1;
+-                if (table_id == MMVQ_PARAMETERS_GENERIC) {
+-                    return 4;
+-                }
+                 return table_id == MMVQ_PARAMETERS_RDNA1 && mmvq_two_rows_ncols1(type) ? 2 : 1;
              case 2:
              case 3:
-             case 4:
-@@ -619,7 +650,7 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
+@@ -718,7 +746,7 @@ static constexpr __host__ __device__ int calc_rows_per_block(ggml_type type, int
      return 1;
  }
  
@@ -73,7 +74,7 @@ index 5fb41a251..d09017be5 100644
  __launch_bounds__(calc_nwarps(type, ncols_dst, get_device_table_id(), small_k, halve_iters)*ggml_cuda_get_physical_warp_size(), 1)
  static __global__ void mul_mat_vec_q(
          const void * vx_ptr, const void * vy_ptr, const int32_t * ids_ptr, const ggml_cuda_mm_fusion_args_device fusion, float * dst_ptr,
-@@ -1035,7 +1066,7 @@ static __global__ void mul_mat_vec_q_moe(
+@@ -1134,7 +1162,7 @@ static __global__ void mul_mat_vec_q_moe(
  template<ggml_type type>
  static std::pair<dim3, dim3> calc_launch_params(
          const int ncols_dst, const int nrows_x, const int nchannels_dst, const int nsamples_or_ntokens,
@@ -82,7 +83,7 @@ index 5fb41a251..d09017be5 100644
      const int nwarps = calc_nwarps(type, ncols_dst, table_id, small_k, halve_iters);
      const int rpb = calc_rows_per_block(type, ncols_dst, table_id, small_k, nwarps);
      const int64_t nblocks = (nrows_x + rpb - 1) / rpb;
-@@ -1044,7 +1075,7 @@ static std::pair<dim3, dim3> calc_launch_params(
+@@ -1143,7 +1171,7 @@ static std::pair<dim3, dim3> calc_launch_params(
      return {block_nums, block_dims};
  }
  
@@ -91,7 +92,7 @@ index 5fb41a251..d09017be5 100644
  static void mul_mat_vec_q_switch_fusion(
          const void * vx, const void * vy, const int32_t * ids, const ggml_cuda_mm_fusion_args_device fusion, float * dst,
          const uint32_t ncols_x, const uint3 nchannels_y, const uint32_t stride_row_x, const uint32_t stride_col_y,
-@@ -1153,12 +1184,29 @@ static void mul_mat_vec_q_switch_ncols_dst(
+@@ -1252,12 +1280,29 @@ static void mul_mat_vec_q_switch_ncols_dst(
      const int     blocks_per_row_x      = ncols_x / qk;
      const int     blocks_per_iter_1warp = vdr * warp_size / qi;
  
@@ -107,10 +108,10 @@ index 5fb41a251..d09017be5 100644
 +        // On pre-Turing NVIDIA this returns a warp count instead of a flag.
 +        // The type lists below were tuned for the old meaning of small_k -- raise rows_per_block to
 +        // nwarps when K is small -- which on this table is a no-op, because the GENERIC branch of
-+        // calc_rows_per_block already returns 4 for ncols_dst == 1 either way.  Raising rows_per_block also cannot
-+        // help: rows are iterated by the same threads, so the idle ones stay idle.  What costs time
++        // calc_rows_per_block already returns 4 for ncols_dst == 1 either way. Raising rows_per_block also cannot
++        // help: rows are iterated by the same threads, so the idle ones stay idle. What costs time
 +        // is the idle tail of the 4-warp block, so the choice is purely "how many warps does K
-+        // need".  Q2_K and the attention tensors need all 4 and are left alone by the test below.
++        // need". Q2_K and the attention tensors need all 4 and are left alone by the test below.
 +        if (table_id == MMVQ_PARAMETERS_GENERIC && is_nvidia_pascal_older && c_ncols_dst == 1) {
 +            const int need = (blocks_per_row_x + blocks_per_iter_1warp - 1) / blocks_per_iter_1warp;
 +            if (need >= nwarps) {
@@ -122,7 +123,7 @@ index 5fb41a251..d09017be5 100644
          constexpr std::array<ggml_type, 2> iq_slow_turing = {
              GGML_TYPE_IQ3_XXS,
              GGML_TYPE_IQ3_S,
-@@ -1167,15 +1215,15 @@ static void mul_mat_vec_q_switch_ncols_dst(
+@@ -1266,15 +1311,15 @@ static void mul_mat_vec_q_switch_ncols_dst(
              GGML_TYPE_IQ1_S, GGML_TYPE_IQ1_M,   GGML_TYPE_IQ2_XXS, GGML_TYPE_IQ2_XS,
              GGML_TYPE_IQ2_S, GGML_TYPE_IQ3_XXS, GGML_TYPE_IQ3_S,   GGML_TYPE_IQ4_XS,
          };
@@ -141,14 +142,14 @@ index 5fb41a251..d09017be5 100644
          if (is_nvidia_turing_plus) {
              if (ncols_dst == 1 &&
                      std::find(iq_slow_turing.begin(), iq_slow_turing.end(), type) != iq_slow_turing.end()) {
-@@ -1187,7 +1235,15 @@ static void mul_mat_vec_q_switch_ncols_dst(
+@@ -1286,7 +1331,15 @@ static void mul_mat_vec_q_switch_ncols_dst(
              use = false;
          }
  
 -        return use;
 +        // Above this point the only GENERIC device that computed a warp count is Pascal, and it
-+        // has already returned.  For every other GENERIC device (Volta through Blackwell) a 1 here
-+        // would be read by calc_nwarps as "one warp" and collapse a 4-warp block.  Upstream's flag
++        // has already returned. For every other GENERIC device (Volta through Blackwell) a 1 here
++        // would be read by calc_nwarps as "one warp" and collapse a 4-warp block. Upstream's flag
 +        // is a no-op for them anyway: calc_rows_per_block returns 4 for ncols_dst == 1 either way.
 +        if (table_id == MMVQ_PARAMETERS_GENERIC) {
 +            return 0;
@@ -158,7 +159,7 @@ index 5fb41a251..d09017be5 100644
      };
  
      // Whether doubling nwarps pays off on the ncols_dst == 1 path, where K sets the K loop trip count.
-@@ -1229,11 +1285,11 @@ static void mul_mat_vec_q_switch_ncols_dst(
+@@ -1328,11 +1381,11 @@ static void mul_mat_vec_q_switch_ncols_dst(
  
              // Tag types keep the flags compile-time, so __launch_bounds__ matches what is launched.
              const auto launch = [&](auto small_k_tag, auto halve_iters_tag) {
@@ -173,7 +174,7 @@ index 5fb41a251..d09017be5 100644
  
                  constexpr bool c_halve_iters = decltype(halve_iters_tag)::value && c_promoted;
  
-@@ -1246,12 +1302,16 @@ static void mul_mat_vec_q_switch_ncols_dst(
+@@ -1345,12 +1398,16 @@ static void mul_mat_vec_q_switch_ncols_dst(
                      stream);
              };
  

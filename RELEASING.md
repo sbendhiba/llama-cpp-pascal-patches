@@ -8,7 +8,7 @@ mechanical re-apply.
 ## Where the work lives
 
 **A llama.cpp release goes on `main`. A pre-release build gets its own branch.** So `main` is the set
-against `v1.0.0`, `v0.9.0`/`v0.8.0`/… are the release tags behind it, and `b12211`/`b11539`/`b11601`
+against `v1.1.0`, `v1.0.0`/`v0.9.0`/`v0.8.0`/… are the release tags behind it, and `b12211`/`b11539`/`b11601`
 are branches because llama.cpp never called those builds a release - they are build numbers someone
 needed a working set against between tags. Cut the branch the day the tag is not out yet; fold it into
 `main` when llama.cpp ships the version it was aiming at, and leave the branch alone afterwards because

@@ -19,6 +19,41 @@ Every patch carries its measurement in the comments it adds to the source, and
 [patches.md](patches.md) is the index: per patch, the scope tag, the effect, the kill
 switch, what it changes about the output, and the alternatives that were tried and rejected.
 
+### Port gate - 2026-11-27, `v1.1.0` (`171527522`), 80 patches - **the rebase, build-clean and same-session smoke**
+
+Two arms on 3x P100, CUDA 12.4, `-DGGML_CUDA_NCCL=OFF`: stock `v1.1.0`
+(`/root/llama.cpp/v1.1.0-stock`) and the 80-patch set (`/root/llama.cpp/v1.1.0-patched`). The patched arm is
+warning-clean at `sm_60`. The throughput smoke below ran on **cards 1 and 2 at the box's current 185 W cap**,
+not the 160 W published-session cap, so it is a port check rather than a replacement for the README table.
+
+**The port.** 79 carried patches plus **93** (build-warning cleanup). 54 carried diffs are content-identical
+to `v1.0.0`; 25 changed beyond line numbers. Clean-room apply: 80/80 at zero fuzz / zero offset, tree
+`c097a8ae53208dc5c5eaaba3ac80da7fc8879cb3`, byte-identical to the reviewed tree. `patch-llama.sh --check`
+also passes on a fresh clone at the pinned tag. Knob sweep: 76 introduced, only
+`GGML_CUDA_P60_MEGA_GRAPHS` missing (85 introduces it, 86 deletes it).
+
+**Determinism.** `det-logits.sh` on the patched arm, Qwen3.8-27B Q4_0, cards 1,2: verify shape (`-ub 4`)
+default x3 and graphs-off all identical; prefill shape (`-ub 256`) default x2 and graphs-off all identical.
+Four PASS. Evidence: `benchmarks/results/v1.1.0-port-gate/det-patched.txt`.
+
+**Throughput smoke.** Qwen3.8-27B Q4_0, `-sm tensor -ub 2048 -fa on -t 28`, 2 rounds, stock/patched
+interleaved by `run.sh`, cards 1,2 at 185 W:
+
+| test | stock t/s | patched t/s | delta |
+|---|---:|---:|---:|
+| pp512 | 233.23 +- 0.21 | 413.09 +- 0.11 | +77.1% |
+| pp2048 | 394.15 +- 2.65 | 456.88 +- 1.17 | +15.9% |
+| tg128 | 23.41 +- 0.16 | 38.87 +- 0.14 | +66.0% |
+
+Evidence: `benchmarks/results/v1.1.0-port-gate/v1.1.0-port-2card-p100x2-summary.md` and the matching CSV.
+
+**Correctness.** `test-backend-ops -b CUDA0 -j 1`, one op at a time on both arms: 129 ops, **0 differing
+rows**. 111 ops ran to completion with identical pass/total/fail counts; the other 18 had identical
+abort-or-no-test status on both arms. `MUL_MAT` hits the same upstream `GGML_ASSERT(convert_func != nullptr)`
+on both arms after the same 1,231 passing cases; `MUL_MAT_ID` is 1,077/1,077 on both, `FLASH_ATTN_EXT`
+4,370/4,370, `ROPE` 714/714. `SIGMOID_BACK` has one failing case on both arms. Evidence:
+`benchmarks/results/v1.1.0-port-gate/report.tsv`.
+
 ### Scripted - 2026-11-13, `v1.0.0` (`b1b770d`), 79 patches - **the port, and the prompt set that moved the headline**
 
 Three arms on 3x P100 at 160 W, CUDA 12.4, `-DGGML_CUDA_NCCL=OFF`: stock `v1.0.0`

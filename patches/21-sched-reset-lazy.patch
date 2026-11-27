@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-backend.cpp b/ggml/src/ggml-backend.cpp
-index b70d0d874..9ca7fce4b 100644
+index 9a12391bb..a6ada4d9d 100644
 --- a/ggml/src/ggml-backend.cpp
 +++ b/ggml/src/ggml-backend.cpp
-@@ -2329,6 +2329,14 @@ ggml_backend_sched_t ggml_backend_sched_new(
+@@ -2407,6 +2407,14 @@ ggml_backend_sched_t ggml_backend_sched_new(
      sched->hv_tensor_copies        = (ggml_tensor **) malloc(sched->hash_set.size * sched->n_backends * sched->n_copies * sizeof(struct ggml_tensor *));
      sched->hv_tensor_requires_copy = (bool *) malloc(sched->hash_set.size * sizeof(sched->hv_tensor_requires_copy[0]));
  
@@ -17,7 +17,7 @@ index b70d0d874..9ca7fce4b 100644
      const size_t ggml_sched_max_splits = graph_size; // at most there is one split for each node in the graph
      const size_t nodes_size = graph_size + ggml_sched_max_splits*GGML_SCHED_MAX_SPLIT_INPUTS*2;
      sched->node_backend_ids = (int *) calloc(nodes_size, sizeof(sched->node_backend_ids[0]));
-@@ -2404,10 +2412,39 @@ void ggml_backend_sched_reset(ggml_backend_sched_t sched) {
+@@ -2486,10 +2494,39 @@ void ggml_backend_sched_reset(ggml_backend_sched_t sched) {
      GGML_ASSERT(sched);
      // reset state for the next run
      if (!sched->is_reset) {

@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/p60-moe-gemm.cu b/ggml/src/ggml-cuda/p60-moe-gemm.cu
-index 13c13a2..e579ac2 100644
+index 13c13a2bf..e579ac221 100644
 --- a/ggml/src/ggml-cuda/p60-moe-gemm.cu
 +++ b/ggml/src/ggml-cuda/p60-moe-gemm.cu
 @@ -86,7 +86,7 @@ __global__ void moe_jobs(const int32_t * __restrict__ bounds, int n_experts, moe

@@ -10,19 +10,24 @@ GP100 is the reason any of this exists. Alone among Pascal chips it has no `DP4A
 instruction the card is genuinely good at goes unused. The rest is what the last two years of llama.cpp
 made possible: a fused norm, deferred gathers, CUDA graphs, speculative decoding with an MTP head.
 
-`main` is the **`v1.0.0`** set - **79 patches** against llama.cpp `b1b770d` (v1.0.0, 148 commits past
-`b12211`): 39 we carry, the 37-patch **P60 block** (52-89, a port and retune of
+`main` is the **`v1.1.0`** set - **80 patches** against llama.cpp `171527522` (v1.1.0, 415 commits past
+`v1.0.0`): 39 we carry, the 37-patch **P60 block** (52-89, a port and retune of
 [Mrinohk/qwen36-p100-patches](https://github.com/Mrinohk/qwen36-p100-patches) and
-[qr0n/p100-llama-cpp](https://github.com/qr0n/p100-llama-cpp) work for the same cards) and **90-92**,
-adopted from [junkgpulab/llama.cpp-p100](https://github.com/junkgpulab/llama.cpp-p100). Nothing was
-dropped at this ref and nothing new was needed: v1.0.0 absorbed no patch here, so the whole set is the same
-79 files re-anchored. Two went at the previous ref because upstream made them unnecessary: **59** (the MoE
-expert-tile rule is now unconditional in `mmq.cu`) and **32** (upstream added its own split-input prefetch,
-same field names). A llama.cpp **release** is maintained on `main`; a llama.cpp **pre-release build** gets a
-branch of its own (`b12211` is one, `b11539` and `b11601` were), which is why `git tag -l` and `git branch`
-answer different questions - see [RELEASING.md](RELEASING.md).
+[qr0n/p100-llama-cpp](https://github.com/qr0n/p100-llama-cpp) work for the same cards), **90-92**
+adopted from [junkgpulab/llama.cpp-p100](https://github.com/junkgpulab/llama.cpp-p100), and **93**
+build hygiene. Nothing was dropped at this ref. v1.1.0 absorbed no whole patch here, but it changed several
+contracts the set hooks into - GDN replay and `FILL` state clears, typed RMS norm, indexed attention bias,
+asynchronous scheduler input copies, and the GB10 architecture name. Those are ported in
+[docs/patches.md](docs/patches.md). Two went at an earlier ref because upstream made them unnecessary: **59**
+(the MoE expert-tile rule is now unconditional in `mmq.cu`) and **32** (upstream added its own split-input
+prefetch, same field names). A llama.cpp **release** is maintained on `main`; a llama.cpp **pre-release build**
+gets a branch of its own (`b12211` is one, `b11539` and `b11601` were), which is why `git tag -l` and
+`git branch` answer different questions - see [RELEASING.md](RELEASING.md).
 
 ## Speed
+
+The tables in this section are the **`v1.0.0` measurement session**, not a re-measurement of the `v1.1.0`
+port. They remain the published performance evidence until the same protocol is run on the new ref.
 
 3x Tesla P100-PCIE-16GB at **160 W**, CUDA 12.4, `-fa on -t 28 -ub 2048`, llama-bench, three cards
 throughout at this ref, all arms in one session so a release delta and a port delta are not read out of two
@@ -144,7 +149,7 @@ two ways.
 ## Use it
 
 ```sh
-./scripts/patch-llama.sh ~/llama.cpp-patched --build      # clone v1.0.0, apply 79 patches, build for sm_60
+./scripts/patch-llama.sh ~/llama.cpp-patched --build      # clone v1.1.0, apply 80 patches, build for sm_60
 ```
 
 The script checks out the tag this set is maintained against, refuses to touch the tree if the commit does
@@ -153,7 +158,7 @@ at the first failure. Add `--check` to test the apply without leaving anything b
 `--commit` if you are deliberately aiming at another tree. By hand it is three commands:
 
 ```sh
-git clone --branch v1.0.0 --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
+git clone --branch v1.1.0 --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
 for p in /path/to/this/repo/patches/*.patch; do patch -p1 -F0 < "$p" || break; done
 cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=60 -DGGML_NATIVE=ON -DGGML_NCCL=OFF -DGGML_CUDA_NCCL=OFF
 ```
@@ -227,7 +232,7 @@ Full text, with the measurements behind each, in [docs/results.md](docs/results.
 ## Where things live
 
 ```
-patches/            79 .patch files, applied in numeric order (52-89 are the P60 block, 90-92 the adoption)
+patches/            80 .patch files, applied in numeric order (52-89 are the P60 block, 90-92 the adoption, 93 build hygiene)
 scripts/patch-llama.sh   clone llama.cpp at the pinned ref, apply the set, optionally build
 docs/patches.md     per-patch index: scope, effect, kill switch, what it changes, dead ends
 docs/results.md     every session: trees, flags, power, raw rows - and the caveats in full
@@ -245,22 +250,13 @@ CONTRIBUTING.md     adding a patch, reporting a measurement, what a good PR look
 
 ## Status of the release
 
-All 79 are verified by clean-room apply: a fresh clone at `v1.0.0` plus these files at `-F0` gives 0
-rejects and 0 offset hunks, and the resulting tree is byte-identical to the one reviewed patch by patch,
-which is what `./scripts/patch-llama.sh --check` runs - it now fails on an offset, not only on a reject,
-because an accepted offset means the file moved under the hunk and the next rebase can no longer tell
-"the lines shifted" from "the code changed". Of the 79, 18 applied byte-identical to the previous ref, 52
-were re-cut at exact context and 9 needed real authoring: **10** and **21** because upstream added
-parameters and a third per-tensor table to what they patch, **22** because `sched_reserve()` was rewritten
-around a `sched_params` struct, **35**, **36**, **54** and **77** because the call sites they hook moved or
-grew guards, and **86** and **90** because `ggml_cuda_graph` moved out of `common.cuh` into `graph.cuh` and
-the cuda-context constructor moved into the `.cu`. Two of those were only visible at the build: the set
-calls `quantize_row_q8_1_cuda`, which v1.0.0 stripped two parameters from, and `sched_new`, which it turned
-into a struct - both applied at zero fuzz and zero offset and then failed to compile, which is the whole
-argument for building as a gate. `benchmarks/knob-sweep.sh` reports 75 of the 76 environment knobs the set
-introduces still read by the code; the exception, `GGML_CUDA_P60_MEGA_GRAPHS`, is introduced by 85 and
-deleted by 86 in the same set. Both arms - pristine `v1.0.0` and the applied set - are **built** at `sm_60`
-under CUDA 12.4 with NCCL off, and all eight non-CUDA translation units the set touches pass
-`g++ -fsyntax-only`. Patch 24 stays opt-in for the reproducibility reason above. The `b12211` tag
-is the previous release - 79 files at `7d7f028`, on the `b12211` branch as well as its tag - and `main` now
-carries the next ref, not a revision of it.
+All 80 are verified by clean-room apply: a fresh clone at `v1.1.0` plus these files at `-F0` gives 0
+rejects and 0 offset hunks, and the resulting tree is byte-identical to the one reviewed patch by patch.
+`./scripts/patch-llama.sh --check` also passes on a fresh clone at the pinned tag. Of the 79 carried patches,
+54 are content-identical to `v1.0.0` and 25 changed beyond line numbers; **93** is the build-warning cleanup.
+The identifier sweep's only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the
+same set. Both arms - pristine `v1.1.0` and the applied set - are **built** at `sm_60` under CUDA 12.4 with
+NCCL off, and the patched build is warning-clean. Patch 24 stays opt-in for the reproducibility reason above.
+The speed and quality tables above are the `v1.0.0` session; the `v1.1.0` port validation is recorded in
+[docs/results.md](docs/results.md). `v1.0.0` remains the previous release tag, and `main` carries the next
+ref, not a revision of it.

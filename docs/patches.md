@@ -1,20 +1,32 @@
 # The patches
 
-79 patches at this ref, grouped by scope below - 39 that we carry, the 37-patch P60 block (52-89) and the three
-adopted from the junkgpulab fork (90-92); the application order is the file numbering. Order matters: several touch the same files, and later ones build
+80 patches at this ref, grouped by scope below - 39 that we carry, the 37-patch P60 block (52-89), the three
+adopted from the junkgpulab fork (90-92), and a build-hygiene cleanup (93); the application order is the file numbering. Order matters: several touch the same files, and later ones build
 on earlier ones. The tag is recorded once, in the top-level README.
 
-**`main` targets llama.cpp `v1.0.0` (`b1b770d`), 148 commits past `b12211`** - a llama.cpp release is maintained on `main`, a pre-release build gets a branch (`b12211` is one). **79 patches**: the 76
-of `b12211` (the 78 of `v0.9.0` minus two that upstream made unnecessary, 32 and 59, below) plus **90**,
-**91** and **92**, adopted from
-[junkgpulab/llama.cpp-p100](https://github.com/junkgpulab/llama.cpp-p100) and measured here. No patch was
-deleted at this ref and none was added: v1.0.0 absorbed nothing in the set, so all 79 files carried across,
-18 of them byte-identical, 52 re-cut at exact context and 9 needing real authoring (10, 21, 22, 35, 36, 54,
-77, 86, 90 - the reasons are in the next section). All 79 are regenerated against it and verified in numeric
-order at zero fuzz and zero offset; the clean-room tree they rebuild is byte-identical to the reviewed one,
-75 of the 76 environment knobs the set introduces are still read by the patched tree (`GGML_CUDA_P60_MEGA_GRAPHS`
-is introduced by 85 and deleted by 86 in the same set), and both arms are **built** at `sm_60` under CUDA 12.4
-with NCCL off - which is what caught two callee-contract changes that every text gate passed.
+**`main` targets llama.cpp `v1.1.0` (`171527522`), 415 commits past `v1.0.0`** - a llama.cpp release is
+maintained on `main`, a pre-release build gets a branch (`b12211` is one). **80 patches**: no patch was deleted
+at this ref; **93** is a small build-warning cleanup. v1.1.0 absorbed no whole patch here, but 25 of the 79
+carried diffs changed beyond line numbers; 54 carried across content-identical. All 80 are regenerated against it and verified in numeric
+order at zero fuzz and zero offset, and the clean-room tree they rebuild is byte-identical to the reviewed
+one. The identifier sweep's only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in
+the same set.
+
+### What `v1.1.0` moved, and what it cost the set
+
+| upstream change | what it did to the set |
+|---|---|
+| `d35dc4d9e` (#31669) added GDN replay: `gdn_replay_args`, `src[6..9]` pending inputs, and a final-state output instead of `K` rollback snapshots | **23/24** now carry the replay argument through their fused beta/gather kernels; **72** refuses the chunk-prefill shortcut when replay is active so pending tokens cannot be skipped. The old snapshot/history patterns in **57/64/87** no longer match replay graphs, so those optimizations decline instead of misreading the new layout |
+| `0a7675746` (#31913) changed `build_rs()` state clears from in-place `SCALE(0)` to `FILL(0)` | **87** recognizes the new `FILL` clear as a pre-run cache-row clear; without it every persistent GDN layer refused |
+| `31953bcf7` (#32135) made RMS norm typed (`T` / `T_add`) | **19** keeps the pre-add fusion on that typed contract; the CUDA build caught the remaining `float`-only instantiation |
+| `94a1e4b72` (#32901) changed FlashAttention mask/sink pointer types and stride units | **31** passes `half` masks, `float` sinks, and element strides on the chunk path |
+| `62d6c8cb3` (#30685) made scheduler input copies return an async-host-read flag and removed the old graph-reuse synchronize | **33** preserves the boolean contract; **22** follows upstream's removal and uses the active slot scheduler for the new split-count query |
+| `239242322` (#32740) and `2d5b3ddde` (#33053) added indexed attention bias | **77** leaves EXACT mode off when `bias_table` is present, so the indexed-bias path is not handed a `CONCAT` node |
+| `2cbfc3cf3` (#30672) renamed DGX Spark to GB10; newer MMVQ tables/gates landed for ORIN and VEGA20 | **90** uses `GGML_CUDA_CC_GB10` and is enabled only on Pascal, so the vendored body no longer shadows non-Pascal upstream dispatch; **02/09/35** preserve the new tables/guards |
+
+The first CUDA build also exposed dead helpers in the persistent kernels. They are annotated in their owning
+patches, and **93** suppresses the remaining NVCC unused-member diagnostic in the exact-MoE kernel so the
+`sm_60` build stays warning-clean.
 
 ### What `v1.0.0` moved, and what it cost the set
 
@@ -1974,3 +1986,10 @@ and both trees draft greedily by default (`probabilistic = false`, `--spec-draft
 `LLAMA_SPEC_SAMPLE_TEMP=0` README recipe costs us nothing. Raw rows for all of it -
 `probe-pad-fold.txt`, `p92-vs-theirs-power.{txt,jsonl}`, `pp-fold-probe.txt`, the PPL and KL gates and the
 strict-output cases - are committed under `benchmarks/results/b12211-quality-gate/`.
+
+### 93 · `p60-warning-clean` — `sm_60` — **build hygiene, in the set**
+
+The v1.1.0 CUDA build exposed four NVCC `#177-D` warnings for `mmvq_x<type>::vdr` in `p60-mega-x.cu`.
+The multi-token exact-MoE path reads `lean<type>`, not that single-token helper table, so the member is
+intentionally unused in this translation unit's active path. This patch marks the helper `__attribute__((used))`
+and suppresses only NVCC diagnostic 177 in that file. It changes no kernel arithmetic and no dispatch.

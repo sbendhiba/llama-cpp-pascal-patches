@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index 3ea2f063d..00a6be892 100644
+index 695912d2e..675d2d091 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
 @@ -1,3 +1,4 @@
@@ -7,7 +7,7 @@ index 3ea2f063d..00a6be892 100644
  #include "common.cuh"
  #include "fattn-common.cuh"
  #include "fattn-mma-f16.cuh"
-@@ -820,6 +821,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+@@ -843,6 +844,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
  
  void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
      ggml_cuda_set_device(ctx.device);

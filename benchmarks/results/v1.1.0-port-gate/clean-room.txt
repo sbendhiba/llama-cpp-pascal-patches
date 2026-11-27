@@ -1,0 +1,13 @@
+clean-room apply of patches/ at v1.1.0 (171527522), patch -p1 -F0:
+gate 1 OK: 80 patches at zero fuzz / zero offset
+gate 2 OK: c097a8ae53208dc5c5eaaba3ac80da7fc8879cb3
+scanning 467 distinct identifiers from 80 patches
+1 identifier(s) not found:
+  GGML_CUDA_P60_MEGA_GRAPHS                     used by 85
+
+scripts/patch-llama.sh --check on a fresh clone:
+patch set : /c/Users/senigiro/Desktop/llama.cpp bench/llama-cpp-pascal-patches (80 patch files)
+checked out 1715275 at v1.1.0
+applied 80 of 80 patches
+files touched: 58
+dry run clean - ready to apply into ../llama.cpp-v1.1.0-check

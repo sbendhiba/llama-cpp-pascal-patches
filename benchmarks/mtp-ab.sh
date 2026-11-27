@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # MTP speculative-decoding A/B: stock versus the patch set, four prompts, both arm orders.
 #
-#   ./mtp-ab.sh --tag v1.0.0-b1b770d --model /path/model.gguf \
+#   ./mtp-ab.sh --tag v1.1.0-171527522 --model /path/model.gguf \
 #       --base-bin /root/llama.cpp/<ref>-stock/build/bin \
 #       --cand-bin /root/llama.cpp/<ref>-patched/build/bin [--reps 2] [--n-gen 256]
 #
