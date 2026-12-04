@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 34f56e1de..0d06a90ed 100644
+index 01c4554fb..595e2c932 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -5170,9 +5170,9 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3343,9 +3343,9 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      }
      // one sequence of T <= 6 tokens; the gdn output holds T rows of attention values + K state snapshots
      const int64_t T = gdn->src[0]->ne[2];
@@ -15,7 +15,7 @@ index 34f56e1de..0d06a90ed 100644
      if (T > 1 && !megat) {
          P60_MEGA_FAIL;
      }
-@@ -5327,9 +5327,9 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3500,9 +3500,9 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      int n_softmax = 0, n_div = 0;
      float clamp_min = -INFINITY;
      const int64_t T = norm->src[0]->ne[1];
@@ -28,7 +28,7 @@ index 34f56e1de..0d06a90ed 100644
      if (T > 1 && !megat) {
          P60_MEGA_FAIL;
      }
-@@ -5505,9 +5505,9 @@ static int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, i
+@@ -3678,9 +3678,9 @@ int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, b
      }
      const ggml_tensor * add = g->nodes[e];
      const int64_t T = norm->src[0]->ne[1];

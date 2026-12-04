@@ -19,6 +19,66 @@ Every patch carries its measurement in the comments it adds to the source, and
 [patches.md](patches.md) is the index: per patch, the scope tag, the effect, the kill
 switch, what it changes about the output, and the alternatives that were tried and rejected.
 
+### Port gate - 2026-12-04, `v1.1.1` (`1579b0254`), 79 patches - **the rebase, build-clean and same-session smoke**
+
+Two arms on 3x P100, CUDA 12.4, `-DGGML_CUDA_NCCL=OFF`: stock `v1.1.1`
+(`/root/llama.cpp/v1.1.1-stock`) and the 79-patch set (`/root/llama.cpp/v1.1.1-patched`). Both built at
+`sm_60`; the patched arm is warning-clean. The throughput smoke below ran on **cards 0 and 1 at the box's
+185 W cap** - the same cap and the same 2-card shape as the `v1.1.0` gate - so it is a port check rather
+than a replacement for the README's published table.
+
+**The port.** 38 carried, the 37-patch P60 block (52-89), three adopted (90-92) and **93**; **04** is deleted
+at this ref because upstream shipped the same flat 1D concat kernel (`ff37ac728`, #33389). Of the 79
+regenerated diffs, 31 changed beyond line numbers, 8 moved anchor only, and 40 carried across
+content-identical. Clean-room apply: 79/79 at zero fuzz / zero offset, tree
+`e7fe28b82279233a20ff45b3903b1f12e16554aa`, byte-identical to the reviewed tree. `patch-llama.sh --check`
+on a fresh clone at the pinned tag: `applied 79 of 79 patches`, `files touched: 60`, `dry run clean`. Knob
+sweep: 76 introduced, 427 read by the patched tree, only `GGML_CUDA_P60_MEGA_GRAPHS` missing (85 introduces
+it, 86 deletes it). The sweep's docs row now names the same knob, because the `v0.8.0`-era session note
+further down this file still shows the `GGML_CUDA_P60_MEGA_GRAPHS=1` form; its deletion with 86 is recorded
+in the same file.
+
+Two build failures came out of the first `sm_60` build and are folded into the shipped patches, so the
+patch files and the tree agree: the `fattn_bias_indexed` kernel argument v1.1.1 added (#33178) against
+**31**'s chunked-KV launch, and `quantize_row_q8_1_cuda`'s new `type_src1` (#32533) against **90**'s adopted
+body - the second applied at zero fuzz and zero offset, which is exactly why the build is a gate and not a
+nicety.
+
+The per-op `test-backend-ops` gate then found a third one, and it is the reason the arm was rebuilt and
+both gates re-run: v1.1.1 lets `ggml_cuda_mul_mat_vec_q` take a **BF16** `src1` (the same #32533), and
+**90**'s hook sent it into the adopted body, which asserts F32 only. Stock completes `MUL_MAT-q4_0`,
+`MUL_MAT-q8_0`, `MUL_MAT_ID` and `MUL_MAT_ID-q4_K`; the patched arm aborted on all four. The hook now
+declines anything that is not F32, so a BF16 activation stays on upstream's path exactly as it does in
+stock, and the two `ggml_cuda_op_mul_mat_vec_q` hooks the patch also installs are unreachable at this ref
+(nothing calls that function in v1.1.1), so they were left alone.
+
+**Determinism.** `det-logits.sh` on the patched arm, Qwen3.8-27B Q4_0, cards 0,1: verify shape (`-ub 4`)
+default x3 and graphs-off all identical; prefill shape (`-ub 256`) default x2 and graphs-off all identical.
+Four PASS. Evidence: `benchmarks/results/v1.1.1-port-gate/det-patched.txt`.
+
+**Throughput smoke.** Qwen3.8-27B Q4_0, `-sm tensor -ub 2048 -fa on -t 28`, 2 rounds, stock/patched
+interleaved by `run.sh` with the arm order reversed on the second round, cards 0,1 at 185 W:
+
+| test | stock t/s | patched t/s | delta |
+|---|---:|---:|---:|
+| pp512 | 232.35 +- 0.32 | 411.42 +- 0.75 | +77.1% |
+| pp2048 | 393.73 +- 0.90 | 453.96 +- 0.20 | +15.3% |
+| tg128 | 23.78 +- 0.13 | 39.89 +- 0.05 | +67.8% |
+
+The third card was running the per-op `test-backend-ops` gate while this ran, so the box was not idle; the
+spreads are as tight as the `v1.1.0` gate's and both arms sat inside the same two rounds. Evidence:
+`benchmarks/results/v1.1.1-port-gate/v1.1.1-port-2card-p100x2-summary.md` and the matching CSV.
+
+**Correctness.** `test-backend-ops -b CUDA0 -j 1`, one op at a time on both arms: **165 labels, 0 differing
+rows**, 18,793 cases passing on each arm. 141 labels ran to completion with identical pass/total/fail
+counts; the other 24 have identical abort-or-no-test status on both arms - 19 answer `no test case matches
+the filters` (ops with no CUDA case set), four (`MUL_MAT`, `MUL_MAT-q4_K`, `MUL_MAT-q5_K`, `MUL_MAT-q6_K`)
+hit the same upstream `GGML_ASSERT(convert_func != nullptr)` after the same passing cases, and
+`SIGMOID_BACK` has its one failing case on both arms. The 36 extra labels are `MUL_MAT` and `MUL_MAT_ID`
+split by weight type, so the case sets are provably the same on both arms. This is the gate that found the
+BF16 `src1` defect described above; the numbers here are from the rebuilt arm, after the fix. Evidence:
+`benchmarks/results/v1.1.1-port-gate/backend-ops.tsv`.
+
 ### Port gate - 2026-11-27, `v1.1.0` (`171527522`), 80 patches - **the rebase, build-clean and same-session smoke**
 
 Two arms on 3x P100, CUDA 12.4, `-DGGML_CUDA_NCCL=OFF`: stock `v1.1.0`

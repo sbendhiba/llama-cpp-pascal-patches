@@ -1,25 +1,73 @@
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index 0dae9ee0b..a115f8002 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -2336,6 +2336,17 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+ 
+     ggml_tensor * node = cgraph->nodes[i];
+ 
++    // exact layer halves for tagged generation steps (p60-mega-x.cu)
++    if (node->op == GGML_OP_RMS_NORM && cuda_ctx->p60_exact) {
++        static const bool megax = getenv("GGML_CUDA_P60_MEGAX") != nullptr && atoi(getenv("GGML_CUDA_P60_MEGAX")) != 0;
++        if (megax && ggml_cuda_info().devices[cuda_ctx->device].cc == 600) {
++            const int n = p60_try_mega_moe(cuda_ctx, cgraph, i, false, true);
++            if (n > 0) {
++                return n;
++            }
++        }
++    }
++
+     // whole single-token layer halves as one persistent kernel each (p60-mega.cu)
+     if (node->op == GGML_OP_RMS_NORM) {
+         static const bool enabled = getenv("GGML_CUDA_P60_MMVQ") != nullptr && atoi(getenv("GGML_CUDA_P60_MMVQ")) != 0 &&
+@@ -2392,6 +2403,12 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+ 
+     // residual add(s) folded into the RMS norm that follows (mmvq-p60, sm_60); not when that norm starts a layer half
+     // that the persistent kernels take (the add then runs on its own)
++    if (node->op == GGML_OP_ADD && i + 1 < cgraph->n_nodes && cgraph->nodes[i + 1]->op == GGML_OP_RMS_NORM && cuda_ctx->p60_exact) {
++        static const bool megax = getenv("GGML_CUDA_P60_MEGAX") != nullptr && atoi(getenv("GGML_CUDA_P60_MEGAX")) != 0;
++        if (megax && ggml_cuda_info().devices[cuda_ctx->device].cc == 600 && p60_try_mega_moe(cuda_ctx, cgraph, i + 1, true, true) > 0) {
++            return 0;
++        }
++    }
+     if (node->op == GGML_OP_ADD && i + 1 < cgraph->n_nodes && cgraph->nodes[i + 1]->op == GGML_OP_RMS_NORM) {
+         static const bool mega = getenv("GGML_CUDA_P60_MMVQ") != nullptr && atoi(getenv("GGML_CUDA_P60_MMVQ")) != 0 &&
+             getenv("GGML_CUDA_P60_MEGA") != nullptr && atoi(getenv("GGML_CUDA_P60_MEGA")) != 0;
+diff --git a/ggml/src/ggml-cuda/fusion.cuh b/ggml/src/ggml-cuda/fusion.cuh
+index fa0ea8977..99866e2f8 100644
+--- a/ggml/src/ggml-cuda/fusion.cuh
++++ b/ggml/src/ggml-cuda/fusion.cuh
+@@ -15,7 +15,7 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+ // persistent single-token layer halves (p60-mega.cu): the matchers live next to ggml_cuda_compute_forward,
+ // which they call for the in-place cache clears that run before the kernel
+ int p60_try_mega_gdn(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i, bool dry = false);
+-int p60_try_mega_moe(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i, bool dry = false);
++int p60_try_mega_moe(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i, bool dry = false, bool exact = false);
+ int p60_try_mega_attn(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i, bool dry = false);
+ 
+ // add alloc deps for the fusions that need their inputs to stay alive (called from graph_optimize)
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index e3a7514db..0b40ee239 100644
+index acf91361a..6d1e05de8 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -38,6 +38,7 @@
- #include "ggml-cuda/mmvq.cuh"
- #include "ggml-cuda/mmvq-p60.cuh"
+@@ -43,6 +43,7 @@
+ #include "ggml-cuda/opt-step-sgd.cuh"
+ #include "ggml-cuda/out-prod.cuh"
  #include "ggml-cuda/p60-mega.cuh"
 +#include "ggml-cuda/p60-mega-x.cuh"
- #include "ggml-cuda/moe-weighted-reduction.cuh"
- #include "ggml-cuda/norm.cuh"
- #include "ggml-cuda/opt-step-adamw.cuh"
-@@ -5191,7 +5192,7 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
+ #include "ggml-cuda/pad.cuh"
+ #include "ggml-cuda/pool2d.cuh"
+ #include "ggml-cuda/pool1d.cuh"
+@@ -3364,7 +3365,7 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
      return t != nullptr && (p60_mat(t, GGML_TYPE_F32, ne0, ne1) || p60_mat(t, GGML_TYPE_BF16, ne0, ne1));
  }
  
--static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false) {
-+static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false, bool exact = false) {
+-int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry) {
++int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry, bool exact) {
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -5219,15 +5220,19 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3392,15 +3393,19 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      const ggml_tensor * router = nullptr, * sgate = nullptr, * gate = nullptr, * up = nullptr, * down = nullptr;
      const ggml_tensor * sg = nullptr, * su = nullptr, * sd = nullptr, * ids = nullptr;
      int n_softmax = 0, n_div = 0;
@@ -40,7 +88,7 @@ index e3a7514db..0b40ee239 100644
              case GGML_OP_DIV:
                  n_div++;
                  break;
-@@ -5276,6 +5281,10 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3449,6 +3454,10 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
              !p60_range_private(g, i, e, add)) {
          P60_MEGA_FAIL;
      }
@@ -51,7 +99,7 @@ index e3a7514db..0b40ee239 100644
      if (dry) {
          return e - i;
      }
-@@ -5287,7 +5296,12 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3460,7 +3469,12 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      a.gate = (const char *) gate->data; a.up = (const char *) up->data; a.down = (const char *) down->data;
      a.sg = (const char *) sg->data; a.su = (const char *) su->data; a.sd = (const char *) sd->data;
      a.gate_type = gate->type; a.down_type = down->type;
@@ -65,40 +113,9 @@ index e3a7514db..0b40ee239 100644
          ggml_cuda_p60_mega_moe(*ctx, a);
      } else {
          ggml_cuda_p60_mega_moe_t(*ctx, a, (int) T);
-@@ -5579,6 +5593,17 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
- 
-     ggml_tensor * node = cgraph->nodes[i];
- 
-+    // exact layer halves for tagged generation steps (p60-mega-x.cu)
-+    if (node->op == GGML_OP_RMS_NORM && cuda_ctx->p60_exact) {
-+        static const bool megax = getenv("GGML_CUDA_P60_MEGAX") != nullptr && atoi(getenv("GGML_CUDA_P60_MEGAX")) != 0;
-+        if (megax && ggml_cuda_info().devices[cuda_ctx->device].cc == 600) {
-+            const int n = p60_try_mega_moe(cuda_ctx, cgraph, i, false, true);
-+            if (n > 0) {
-+                return n;
-+            }
-+        }
-+    }
-+
-     // whole single-token layer halves as one persistent kernel each (p60-mega.cu)
-     if (node->op == GGML_OP_RMS_NORM) {
-         static const bool enabled = getenv("GGML_CUDA_P60_MMVQ") != nullptr && atoi(getenv("GGML_CUDA_P60_MMVQ")) != 0 &&
-@@ -5635,6 +5660,12 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
- 
-     // residual add(s) folded into the RMS norm that follows (mmvq-p60, sm_60); not when that norm starts a layer half
-     // that the persistent kernels take (the add then runs on its own)
-+    if (node->op == GGML_OP_ADD && i + 1 < cgraph->n_nodes && cgraph->nodes[i + 1]->op == GGML_OP_RMS_NORM && cuda_ctx->p60_exact) {
-+        static const bool megax = getenv("GGML_CUDA_P60_MEGAX") != nullptr && atoi(getenv("GGML_CUDA_P60_MEGAX")) != 0;
-+        if (megax && ggml_cuda_info().devices[cuda_ctx->device].cc == 600 && p60_try_mega_moe(cuda_ctx, cgraph, i + 1, true, true) > 0) {
-+            return 0;
-+        }
-+    }
-     if (node->op == GGML_OP_ADD && i + 1 < cgraph->n_nodes && cgraph->nodes[i + 1]->op == GGML_OP_RMS_NORM) {
-         static const bool mega = getenv("GGML_CUDA_P60_MMVQ") != nullptr && atoi(getenv("GGML_CUDA_P60_MMVQ")) != 0 &&
-             getenv("GGML_CUDA_P60_MEGA") != nullptr && atoi(getenv("GGML_CUDA_P60_MEGA")) != 0;
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
 new file mode 100644
-index 000000000..7919dad6b
+index 000000000..3660e252a
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/p60-mega-x.cu
 @@ -0,0 +1,446 @@

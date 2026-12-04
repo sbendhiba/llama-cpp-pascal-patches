@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 1f4adac14..ed641fc2e 100644
+index f5005d597..12ce7ff95 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1510,13 +1510,6 @@ struct ggml_backend_cuda_context {
+@@ -1555,13 +1555,6 @@ struct ggml_backend_cuda_context {
      p60_gdn_state_src p60_gdn_state[p60_gdn_state_n];
      int               p60_gdn_state_count = 0;
  
@@ -16,11 +16,23 @@ index 1f4adac14..ed641fc2e 100644
      static constexpr int p60_x_cache_n = 4;
      p60_x_cache_entry p60_x_cache[p60_x_cache_n];
      int               p60_x_cache_next = 0;
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index d1970c146..0b8383439 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -2400,7 +2400,6 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
+                 n = p60_try_mega_attn(cuda_ctx, cgraph, i);
+             }
+             if (n > 0) {
+-                cuda_ctx->p60_mega_used = true;   // graphs holding these kernels must not be replayed
+                 return n;
+             }
+         }
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 240fda597..cee00affb 100644
+index f3037cc46..bc98093f1 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -996,11 +996,6 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
+@@ -1000,11 +1000,6 @@ ggml_backend_cuda_context::~ggml_backend_cuda_context() {
  
      q8_1_cache_free();
  
@@ -32,45 +44,37 @@ index 240fda597..cee00affb 100644
      if (copy_event != nullptr) {
          CUDA_CHECK(cudaEventDestroy(copy_event));
      }
-@@ -4941,6 +4936,9 @@ static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at
+@@ -3114,6 +3109,9 @@ static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at
  #define P60_MEGA_FAIL return p60_mega_fail(__LINE__, g->nodes[i], cur_t)
  
- static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false) {
+ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry) {
 +    if (!ggml_cuda_info().devices[ctx->device].supports_cooperative_launch) {
 +        return 0;
 +    }
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -5199,6 +5197,9 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
+@@ -3372,6 +3370,9 @@ static bool p60_mat_f32ish(const ggml_tensor * t, int64_t ne0, int64_t ne1) {
  }
  
- static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false, bool exact = false) {
+ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry, bool exact) {
 +    if (!ggml_cuda_info().devices[ctx->device].supports_cooperative_launch) {
 +        return 0;
 +    }
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -5324,6 +5325,9 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3497,6 +3498,9 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
  
  // full-attention half: attn_norm ... attn_residual, 1..6 tokens (p60-fa.cu)
- static int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false) {
+ int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry) {
 +    if (!ggml_cuda_info().devices[ctx->device].supports_cooperative_launch) {
 +        return 0;
 +    }
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -5674,7 +5678,6 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
-                 n = p60_try_mega_attn(cuda_ctx, cgraph, i);
-             }
-             if (n > 0) {
--                cuda_ctx->p60_mega_used = true;   // graphs holding these kernels must not be replayed
-                 return n;
-             }
-         }
-@@ -7081,17 +7084,15 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+@@ -4218,17 +4222,15 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
  }
  
  #ifdef USE_CUDA_GRAPH
@@ -94,7 +98,7 @@ index 240fda597..cee00affb 100644
      if (graph->instances.empty()) {
          // Upstream gates graphs at Volta on a 2024 regression measured on a P40, which is sm_61 - sm_60
          // was never in that measurement.  Measured on 2x P100, one build, 5 interleaved rounds at
-@@ -7107,16 +7108,6 @@ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, co
+@@ -4244,16 +4246,6 @@ static bool ggml_cuda_graph_set_enabled(ggml_backend_cuda_context * cuda_ctx, co
          }
      }
  
@@ -112,7 +116,7 @@ index 240fda597..cee00affb 100644
  }
  #endif // USE_CUDA_GRAPH
 diff --git a/ggml/src/ggml-cuda/graph.cuh b/ggml/src/ggml-cuda/graph.cuh
-index 7b9c27789..3c55097bc 100644
+index bb51ef9be..8a91e19e1 100644
 --- a/ggml/src/ggml-cuda/graph.cuh
 +++ b/ggml/src/ggml-cuda/graph.cuh
 @@ -51,6 +51,7 @@ struct ggml_cuda_graph {
@@ -240,7 +244,7 @@ index 1ce968874..3d06263f8 100644
      CUDA_CHECK(cudaGetLastError());
  }
 diff --git a/ggml/src/ggml-cuda/p60-mega-t.cu b/ggml/src/ggml-cuda/p60-mega-t.cu
-index 3c3584c46..28cbe9607 100644
+index d9f4ae649..37d782be2 100644
 --- a/ggml/src/ggml-cuda/p60-mega-t.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-t.cu
 @@ -40,8 +40,6 @@ struct Params {
@@ -376,7 +380,7 @@ index 3c3584c46..28cbe9607 100644
      static const int dump_il = getenv("GGML_CUDA_P60_MEGAT_DUMP") ? atoi(getenv("GGML_CUDA_P60_MEGAT_DUMP")) : -1;
      if (args.il == dump_il) {
 diff --git a/ggml/src/ggml-cuda/p60-mega-x.cu b/ggml/src/ggml-cuda/p60-mega-x.cu
-index 026423aba..3f9785cb5 100644
+index 41cf989ef..01c6435fe 100644
 --- a/ggml/src/ggml-cuda/p60-mega-x.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-x.cu
 @@ -1,4 +1,9 @@

@@ -1,16 +1,16 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index cd1bdb937..284444654 100644
+index 692979bf0..bde514959 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -37,6 +37,7 @@
+@@ -39,6 +39,7 @@
  #include "ggml-cuda/mmvf.cuh"
  #include "ggml-cuda/mmvq.cuh"
  #include "ggml-cuda/mmvq-p100-body.cuh"
 +#include "ggml-cuda/mmvq-f16.cuh"
- #include "ggml-cuda/mmvq-p60.cuh"
- #include "ggml-cuda/p60-mega.cuh"
- #include "ggml-cuda/p60-mega-x.cuh"
-@@ -6966,6 +6967,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
+ #include "ggml-cuda/norm.cuh"
+ #include "ggml-cuda/opt-step-adamw.cuh"
+ #include "ggml-cuda/opt-step-sgd.cuh"
+@@ -4104,6 +4105,7 @@ static void ggml_cuda_graph_evaluate_and_capture(ggml_backend_cuda_context * cud
      if (ggml_cuda_mmvq_p100_body_enabled()) {
          cuda_ctx->mmvq_q8_1_invalidate();
      }
@@ -3152,7 +3152,7 @@ index 000000000..02ce15018
 +// Forget the cached fp16 activation (called at the start of every graph compute, like the q8_1 cache).
 +void ggml_cuda_mmvq_f16_invalidate(ggml_backend_cuda_context & ctx);
 diff --git a/ggml/src/ggml-cuda/mmvq-p100-body.cu b/ggml/src/ggml-cuda/mmvq-p100-body.cu
-index 27904e1c6..5a4dfcf68 100644
+index 316b2f185..8b533bed4 100644
 --- a/ggml/src/ggml-cuda/mmvq-p100-body.cu
 +++ b/ggml/src/ggml-cuda/mmvq-p100-body.cu
 @@ -1,5 +1,6 @@

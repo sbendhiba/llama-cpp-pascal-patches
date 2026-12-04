@@ -1,16 +1,35 @@
 # The patches
 
-80 patches at this ref, grouped by scope below - 39 that we carry, the 37-patch P60 block (52-89), the three
+79 patches at this ref, grouped by scope below - 38 that we carry, the 37-patch P60 block (52-89), the three
 adopted from the junkgpulab fork (90-92), and a build-hygiene cleanup (93); the application order is the file numbering. Order matters: several touch the same files, and later ones build
 on earlier ones. The tag is recorded once, in the top-level README.
 
-**`main` targets llama.cpp `v1.1.0` (`171527522`), 415 commits past `v1.0.0`** - a llama.cpp release is
-maintained on `main`, a pre-release build gets a branch (`b12211` is one). **80 patches**: no patch was deleted
-at this ref; **93** is a small build-warning cleanup. v1.1.0 absorbed no whole patch here, but 25 of the 79
-carried diffs changed beyond line numbers; 54 carried across content-identical. All 80 are regenerated against it and verified in numeric
-order at zero fuzz and zero offset, and the clean-room tree they rebuild is byte-identical to the reviewed
-one. The identifier sweep's only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in
-the same set.
+**`main` targets llama.cpp `v1.1.1` (`1579b0254`), 203 commits past `v1.1.0`** - a llama.cpp release is
+maintained on `main`, a pre-release build gets a branch (`b12211` is one). **79 patches**: **04** is deleted
+at this ref, because upstream added the same flat 1D concat kernel (`ff37ac728`, #33389) - its entry below
+keeps the measurement; **93** is a small build-warning cleanup. Of the 79 regenerated diffs, 31 changed
+beyond line numbers, 8 moved anchor only (the `@@` label, same content), and 40 carried across
+content-identical. All 79 are regenerated against it and verified in numeric order at zero fuzz and zero
+offset, and the clean-room tree they rebuild is byte-identical to the reviewed one. The identifier sweep's
+only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set.
+
+Two things this port changed structurally, both deliberate. **57** no longer carries the unresolved
+conflict markers its published diff has added since `v0.8.0` (`9ff2c8f`) - **63** existed partly to delete
+them, so the published series only compiled with every patch applied. The markers are gone from 57 and
+63's marker-removal hunks with them, and the tree carries none. And because `ggml_cuda_compute_forward` is
+file-static in `ggml-cuda.cu`, the persistent-kernel matchers stay next to it and `fusion.cuh` declares
+their three entry points, instead of hand-porting ~50 matcher hunks into `fusion.cu`.
+
+### What `v1.1.1` moved, and what it cost the set
+
+| upstream change | what it did to the set |
+|---|---|
+| `b671865c7` (#33087) moved the fusion code out of `ggml-cuda.cu` into `fusion.cu` / `fusion.cuh` | the blocks **18/19/20/23/24/25/27/54/56/57/63/67/78/83/85** own were re-anchored by hand into `fusion.cu`, and `ggml_cuda_try_fuse` lost its `static` and its old signature; `ggml_cuda_can_fuse` is static in the new file |
+| `a38695013` (#28898) made `ggml_cuda_mul_mat` / `ggml_cuda_mul_mat_id` return `bool` (the NVFP4 scale fold) | **71**'s P60 MoE GEMM hook returns `false` instead of falling through, which is what the new contract means for a path that never folds a scale |
+| `09c141064` (#32533) gave `quantize_row_q8_1_cuda` a `type_src1` (F32 or BF16 activations) | **90**'s adopted body still called the 11-argument form - applied at zero fuzz and zero offset, and the first thing the `sm_60` build rejected. **10**'s call sites already carried the new argument |
+| `aa631e031` (#33178) cleaned up the FA bias API and added the `fattn_bias_indexed` kernel argument | **31**'s chunked-KV launch was one argument short (the second build failure); an indexed bias is keyed by the kernel-local key index, so chunking now declines on it rather than guessing a per-chunk offset. **77** follows the renames in `llama-graph.cpp` (`bias`/`bias_idxs`, `ggml_flash_attn_ext_set_bias` / `set_sinks`) |
+| `ff37ac728` (#33389) added a flat 1D kernel for small-`ne0` non-contiguous CONCAT, on top of `caea914e9` (#33006) | **absorbed 04** - upstream now ships the kernel this patch measured |
+| `ggml_cuda_should_use_mmvf` grew a sixth argument and enforces the `mul_mat_id` batch cap itself | **35** lost its two AMD-MMVF guard hunks: the guard it added is now inside the callee, and the `use_mmq_few` call it re-anchored on gained a `dst` argument |
 
 ### What `v1.1.0` moved, and what it cost the set
 
@@ -752,7 +771,11 @@ this patch is written to. Full method and limits:
 
 ## Architecture-independent CUDA
 
-### 04 · `concat-non-cont-flat` — `CUDA`
+### 04 · `concat-non-cont-flat` — `CUDA` — **deleted at `v1.1.1`**
+
+Upstream `ff37ac728` (#33389) added the same flat 1D kernel for small-`ne0` non-contiguous CONCAT, on
+top of `caea914e9` (#33006), which made the existing kernel loop over `ne2`/`ne3`. Keeping ours would
+allocate a second copy of a feature upstream now owns. The text below is the `v1.1.0` record.
 
 The non-contiguous concat kernel maps one block to each `(i1, i2, i3)` and
 loops `i0` over `blockDim.x`, so only `min(ne0, 256)` threads work. Delta-net's

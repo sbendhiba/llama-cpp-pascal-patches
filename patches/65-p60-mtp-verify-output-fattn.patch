@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/fattn.cu b/ggml/src/ggml-cuda/fattn.cu
-index 695912d2e..675d2d091 100644
+index 2a4246638..80a14bb02 100644
 --- a/ggml/src/ggml-cuda/fattn.cu
 +++ b/ggml/src/ggml-cuda/fattn.cu
 @@ -1,3 +1,4 @@
@@ -7,7 +7,7 @@ index 695912d2e..675d2d091 100644
  #include "common.cuh"
  #include "fattn-common.cuh"
  #include "fattn-mma-f16.cuh"
-@@ -843,6 +844,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
+@@ -923,6 +924,9 @@ size_t ggml_cuda_flash_attn_ext_get_alloc_size(int device, const ggml_tensor * d
  
  void ggml_cuda_flash_attn_ext(ggml_backend_cuda_context & ctx, ggml_tensor * dst) {
      ggml_cuda_set_device(ctx.device);
@@ -292,7 +292,7 @@ index 000000000..a68cef4fd
 +    return true;
 +}
 diff --git a/ggml/src/ggml-cuda/p60-mega-t.cu b/ggml/src/ggml-cuda/p60-mega-t.cu
-index 3c86b9a11..a5f252a6d 100644
+index cf1a4befd..d71024838 100644
 --- a/ggml/src/ggml-cuda/p60-mega-t.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-t.cu
 @@ -786,6 +786,78 @@ __global__ void __launch_bounds__(NT, 1) gdn_t_kernel(const Params P) {

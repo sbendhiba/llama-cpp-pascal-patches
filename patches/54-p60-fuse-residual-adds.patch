@@ -1,16 +1,16 @@
-diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 637ae5b20..0f7a2a140 100644
---- a/ggml/src/ggml-cuda/ggml-cuda.cu
-+++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -36,6 +36,7 @@
- #include "ggml-cuda/mmq-few.cuh"
- #include "ggml-cuda/mmvf.cuh"
- #include "ggml-cuda/mmvq.cuh"
-+#include "ggml-cuda/mmvq-p60.cuh"
- #include "ggml-cuda/moe-weighted-reduction.cuh"
- #include "ggml-cuda/norm.cuh"
- #include "ggml-cuda/opt-step-adamw.cuh"
-@@ -4883,6 +4884,19 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index 986e57b14..9fd5318d1 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -11,6 +11,7 @@
+ #include "mmq-few.cuh"
+ #include "mmvf.cuh"
+ #include "mmvq.cuh"
++#include "mmvq-p60.cuh"
+ #include "moe-weighted-reduction.cuh"
+ #include "norm.cuh"
+ #include "rope.cuh"
+@@ -2237,6 +2238,19 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
  
      ggml_tensor * node = cgraph->nodes[i];
  
@@ -27,9 +27,9 @@ index 637ae5b20..0f7a2a140 100644
 +        }
 +    }
 +
-     if (node->op == GGML_OP_MUL_MAT_ID && cuda_ctx->stream_context().concurrent_events.empty() &&
-             ggml_cuda_match_shared_expert(cgraph, i, i + 3) &&
-             ggml_cuda_should_fuse_mul_mat_vec_q(cgraph->nodes[i + 2]->src[1])) {
+     // a scaled matmul only takes part in the gate/up/GLU fusion, which passes its weight scale on
+     const bool scaled_mm = (node->op == GGML_OP_MUL_MAT || node->op == GGML_OP_MUL_MAT_ID) && ggml_get_src_scale(node, 0);
+ 
 diff --git a/ggml/src/ggml-cuda/mmvq-p60.cu b/ggml/src/ggml-cuda/mmvq-p60.cu
 index 46961cf4b..c63ae5178 100644
 --- a/ggml/src/ggml-cuda/mmvq-p60.cu
@@ -251,10 +251,10 @@ index cf1018e21..e43263061 100644
 +bool ggml_cuda_p60_add_rms_norm_mul(ggml_backend_cuda_context & ctx, ggml_tensor * add0, ggml_tensor * add1,
 +    const ggml_tensor * rms_norm, ggml_tensor * mul_tensor);
 diff --git a/tests/test-backend-ops.cpp b/tests/test-backend-ops.cpp
-index c9a2134c8..828b2fb65 100644
+index 14ed62656..e5994f530 100644
 --- a/tests/test-backend-ops.cpp
 +++ b/tests/test-backend-ops.cpp
-@@ -6731,6 +6731,67 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
+@@ -7164,6 +7164,67 @@ struct test_mul_mat_id_w4a4 : public test_mul_mat_id {
      }
  };
  
@@ -322,7 +322,7 @@ index c9a2134c8..828b2fb65 100644
  // SWIGLU feeding a matmul (ffn_down): on sm_60 with GGML_CUDA_P60_MMVQ=1 the fused swiglu fills the mmvq-p60
  // activation cache with one row per expert slot, and the matmul reads it from there
  struct test_p60_glu_matmul : public test_case {
-@@ -13238,6 +13299,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
+@@ -14037,6 +14098,14 @@ static std::vector<std::unique_ptr<test_case>> make_test_cases_eval() {
      test_cases.emplace_back(new test_mul_mat_id(GGML_TYPE_F16, GGML_TYPE_F32, 160, 8, true, 4096, 32, 7168));
  #endif
  

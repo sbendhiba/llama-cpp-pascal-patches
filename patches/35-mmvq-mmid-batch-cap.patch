@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index c5de24501..3173d3fb9 100644
+index 89a20cbab..47d7efa4b 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -2609,7 +2609,7 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
+@@ -2306,7 +2306,7 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
          return true;
      }
  
@@ -11,18 +11,8 @@ index c5de24501..3173d3fb9 100644
          if (ggml_is_quantized(src0->type)) {
              if (dst->ne[2] <= get_mmvq_mmid_max_batch(src0->type, cc)) {
                  return false;
-@@ -2617,7 +2617,8 @@ static bool ggml_cuda_mul_mat_id_needs_sync(const ggml_tensor * dst, const int c
-         } else if (src0->type == GGML_TYPE_F8_E4M3 &&
-                 ggml_cuda_should_use_mmvf(src0, cc, warp_size, dst->ne[2])) {
-             return false;
--        } else if (src0->type != GGML_TYPE_F8_E4M3 && GGML_CUDA_CC_IS_AMD(cc) && src0->ne[0] % 2 == 0) {
-+        } else if (src0->type != GGML_TYPE_F8_E4M3 && GGML_CUDA_CC_IS_AMD(cc) &&
-+                   src0->ne[0] % 2 == 0 && dst->ne[2] <= MMVF_MAX_BATCH_SIZE) {
-             return false;
-         }
-     }
-@@ -2656,7 +2657,7 @@ static void ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
-         const bool use_mmq_few = ggml_cuda_should_use_mmq_few(src0, src1, ids, cc);
+@@ -2361,7 +2361,7 @@ static bool ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
+         const bool use_mmq_few = ggml_cuda_should_use_mmq_few(src0, src1, ids, dst, cc);
  
          static_assert(MMVQ_MAX_BATCH_SIZE == MMVF_MAX_BATCH_SIZE);
 -        if (!use_mmq_few && ne2 <= MMVQ_MAX_BATCH_SIZE) {
@@ -30,21 +20,11 @@ index c5de24501..3173d3fb9 100644
              if (ggml_is_quantized(src0->type)) {
                  const int mmvq_mmid_max = get_mmvq_mmid_max_batch(src0->type, cc);
                  if (ne2 <= mmvq_mmid_max) {
-@@ -2669,7 +2670,8 @@ static void ggml_cuda_mul_mat_id(ggml_backend_cuda_context & ctx, ggml_tensor *
-                 return;
-             } else {
-                 // MMVF reads src0 in pairs of values, so it needs an even number of columns
--                if (src0->type != GGML_TYPE_F8_E4M3 && GGML_CUDA_CC_IS_AMD(cc) && ne00 % 2 == 0) {
-+                if (src0->type != GGML_TYPE_F8_E4M3 && GGML_CUDA_CC_IS_AMD(cc) &&
-+                    ne00 % 2 == 0 && ne2 <= MMVF_MAX_BATCH_SIZE) {
-                     ggml_cuda_mul_mat_vec_f(ctx, src0, src1, ids, dst);
-                     return;
-                 }
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 27c7a0a62..013b7a44d 100644
+index 7c71455d7..47a1dff4a 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
-@@ -290,8 +290,24 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
+@@ -296,8 +296,24 @@ static constexpr __host__ __device__ int get_mmvq_mmid_max_batch_rdna4(ggml_type
      }
  }
  
@@ -70,7 +50,7 @@ index 27c7a0a62..013b7a44d 100644
      // NVIDIA: P100, Volta, Ada Lovelace, and Blackwell always use MMVQ for MUL_MAT_ID.
      if (GGML_CUDA_CC_IS_NVIDIA(cc)) {
          cc = ggml_cuda_highest_compiled_arch(cc);
-@@ -325,6 +341,13 @@ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
+@@ -331,6 +347,13 @@ int get_mmvq_mmid_max_batch(ggml_type type, int cc) {
      return MMVQ_MAX_BATCH_SIZE;
  }
  
@@ -84,7 +64,7 @@ index 27c7a0a62..013b7a44d 100644
  bool ggml_cuda_should_use_mmvq(enum ggml_type type, int cc, int64_t ne11) {
      if (!ggml_is_quantized(type)) {
          return false;
-@@ -1014,9 +1037,18 @@ static __global__ void mul_mat_vec_q(
+@@ -1028,9 +1051,18 @@ static __global__ void mul_mat_vec_q(
  // Dedicated MoE multi-token kernel.
  // Grid: (ceil(nrows_x / c_rows_per_block), nchannels_dst)
  // Block: (warp_size, ncols_dst) - each warp handles one token independently.
@@ -105,7 +85,7 @@ index 27c7a0a62..013b7a44d 100644
  static __global__ void mul_mat_vec_q_moe(
          const void * vx_ptr, const void * vy_ptr, const int32_t * ids_ptr, const ggml_cuda_mm_fusion_args_device fusion,
          float * dst_ptr,
-@@ -1254,18 +1286,39 @@ static void mul_mat_vec_q_moe_launch(
+@@ -1268,18 +1300,39 @@ static void mul_mat_vec_q_moe_launch(
      const bool has_fusion = fusion.gate != nullptr || fusion.x_bias != nullptr || fusion.gate_bias != nullptr ||
                              fusion.x_scale != nullptr || fusion.gate_scale != nullptr;
  
@@ -155,7 +135,7 @@ index 27c7a0a62..013b7a44d 100644
      }
  }
  
-@@ -1280,7 +1333,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
+@@ -1294,7 +1347,7 @@ static void mul_mat_vec_q_switch_ncols_dst(
          const int ids_stride, cudaStream_t stream) {
  
      GGML_ASSERT(ncols_x % ggml_blck_size(type) == 0);
@@ -164,15 +144,15 @@ index 27c7a0a62..013b7a44d 100644
  
      const uint3 nchannels_y_fd   = ids ? init_fastdiv_values(nchannels_y) : make_uint3(0, 0, 0);
      const uint3 channel_ratio_fd = ids ? make_uint3(0, 0, 0)              : init_fastdiv_values(nchannels_dst / nchannels_x);
-@@ -1662,7 +1715,7 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1676,7 +1729,7 @@ void ggml_cuda_mul_mat_vec_q(
      GGML_ASSERT(        nb0        == ts_dst);
      GGML_ASSERT(!ids || ids->nb[0] == ggml_type_size(ids->type));
  
 -    GGML_ASSERT(!ids || ne12 <= MMVQ_MAX_BATCH_SIZE);
 +    GGML_ASSERT(!ids || ne12 <= ggml_cuda_mmvq_mmid_cap());
  
-     const float   * src1_d =       (const float   *) src1->data;
      const int32_t *  ids_d = ids ? (const int32_t *)  ids->data : nullptr;
+     float         *  dst_d =       (float         *)  dst->data;
 diff --git a/ggml/src/ggml-cuda/mmvq.cuh b/ggml/src/ggml-cuda/mmvq.cuh
 index 5605bf7a4..cd9787afc 100644
 --- a/ggml/src/ggml-cuda/mmvq.cuh

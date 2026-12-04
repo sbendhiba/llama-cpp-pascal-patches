@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index e35c8b914..c509f5a2e 100644
+index 883b35d44..54dcb4555 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -4928,7 +4928,7 @@ static bool p60_mat(const ggml_tensor * t, ggml_type type, int64_t ne0, int64_t
+@@ -3101,7 +3101,7 @@ static bool p60_mat(const ggml_tensor * t, ggml_type type, int64_t ne0, int64_t
  static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at = nullptr) {
      static const bool dbg = getenv("GGML_CUDA_P60_MEGA_DEBUG") != nullptr;
      static std::map<int, int> n;
@@ -11,7 +11,7 @@ index e35c8b914..c509f5a2e 100644
          fprintf(stderr, "p60-mega: no match at line %d (%s %s) at %s %s src0 %s src1 %s\n", line, ggml_op_desc(t), t->name,
              at ? ggml_op_desc(at) : "-", at ? at->name : "-", at && at->src[0] ? at->src[0]->name : "-", at && at->src[1] ? at->src[1]->name : "-");
      }
-@@ -4964,6 +4964,8 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3137,6 +3137,8 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      const ggml_tensor * qkv = nullptr, * z = nullptr, * out = nullptr, * alpha = nullptr, * beta = nullptr;
      const ggml_tensor * dt = nullptr, * ssa = nullptr, * conv = nullptr, * snorm = nullptr, * cs_get = nullptr, * ss_get = nullptr;
      const ggml_tensor * cs_cpy = nullptr, * ss_cpy = nullptr, * gdn = nullptr;
@@ -20,7 +20,7 @@ index e35c8b914..c509f5a2e 100644
      float eps_l2 = -1.0f, scale_l2 = -1.0f, eps_gn = -1.0f;
      ggml_tensor * prerun[8];
      int n_prerun = 0;
-@@ -5000,8 +5002,22 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3173,8 +3175,22 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
                  }
                  if (p60_is_node(t->src[0], "conv_state_last", il)) {
                      cs_cpy = t;
@@ -43,7 +43,7 @@ index e35c8b914..c509f5a2e 100644
                  } else {
                      P60_MEGA_FAIL;
                  }
-@@ -5060,19 +5076,67 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3233,19 +3249,67 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
          }
      }
      const ggml_tensor * add = g->nodes[e];
@@ -51,8 +51,10 @@ index e35c8b914..c509f5a2e 100644
 -            eps_l2 < 0.0f || scale_l2 < 0.0f || eps_gn < 0.0f || add->src[1] != norm->src[0]) {
 +    if (!qkv || !z || !out || !alpha || !beta || !dt || !ssa || !conv || !snorm || !cs_get || !ss_get || !ss_cpy || !gdn ||
 +            (cs_cpy == nullptr) == (n_cs_snap == 0) || eps_l2 < 0.0f || scale_l2 < 0.0f || eps_gn < 0.0f || add->src[1] != norm->src[0]) {
-+        P60_MEGA_FAIL;
-+    }
+         P60_MEGA_FAIL;
+     }
+-    // single token, single sequence, no state snapshots (output = attention values + one state)
+-    if (gdn->src[0]->ne[2] != 1 || gdn->src[0]->ne[3] != 1 || gdn->ne[0] != 4096 || gdn->ne[1] != 128 + 1 ||
 +    // one sequence of T <= 6 tokens; the gdn output holds T rows of attention values + K state snapshots
 +    const int64_t T = gdn->src[0]->ne[2];
 +    const int64_t K = (gdn->ne[1] - T) / 128;
@@ -101,10 +103,8 @@ index e35c8b914..c509f5a2e 100644
 +            !ggml_is_contiguous(ss_cpy) || cs_cpy->src[0]->view_offs != (size_t) T*sizeof(float) ||
 +            (T > 1 && (ss_cpy->src[0]->view_src != gdn || ss_cpy->src[0]->view_offs != (size_t) 4096*T*sizeof(float)))) {
 +        // no snapshots: the conv state after the T tokens, the recurrent state after the last one
-         P60_MEGA_FAIL;
-     }
--    // single token, single sequence, no state snapshots (output = attention values + one state)
--    if (gdn->src[0]->ne[2] != 1 || gdn->src[0]->ne[3] != 1 || gdn->ne[0] != 4096 || gdn->ne[1] != 128 + 1 ||
++        P60_MEGA_FAIL;
++    }
 +    if (gdn->src[0]->ne[3] != 1 || gdn->ne[0] != 4096 ||
              !p60_mat(qkv, GGML_TYPE_Q8_0, 2048, 8192) || !p60_mat(z, GGML_TYPE_Q8_0, 2048, 4096) || !p60_mat(out, GGML_TYPE_Q8_0, 4096, 2048) ||
              !p60_mat(alpha, GGML_TYPE_F32, 2048, 32) || !p60_mat(beta, GGML_TYPE_F32, 2048, 32) || !p60_mat(conv, GGML_TYPE_F32, 4, 8192) ||
@@ -118,7 +118,7 @@ index e35c8b914..c509f5a2e 100644
              !p60_range_private(g, i, e, add)) {
          P60_MEGA_FAIL;
      }
-@@ -5087,13 +5151,18 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3260,13 +3324,18 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      a.dt = (const float *) dt->data; a.a = (const float *) ssa->data; a.conv = (const float *) conv->data; a.snorm = (const float *) snorm->data;
      a.eps_l2 = eps_l2; a.scale_l2 = scale_l2; a.eps_gn = eps_gn;
      a.cs_base = (const float *) cs_get->src[0]->data; a.cs_ids = (const int32_t *) cs_get->src[1]->data; a.cs_row = cs_get->src[0]->nb[1] / sizeof(float);
@@ -139,7 +139,7 @@ index e35c8b914..c509f5a2e 100644
      return e - i;
  }
  
-@@ -5125,6 +5194,7 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3298,6 +3367,7 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      const ggml_tensor * router = nullptr, * sgate = nullptr, * gate = nullptr, * up = nullptr, * down = nullptr;
      const ggml_tensor * sg = nullptr, * su = nullptr, * sd = nullptr, * ids = nullptr;
      int n_softmax = 0, n_div = 0;
@@ -147,7 +147,7 @@ index e35c8b914..c509f5a2e 100644
      for (int k = i + 2; k < e; k++) {
          const ggml_tensor * t = g->nodes[k];
          cur_t = t;
-@@ -5161,7 +5231,7 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3334,7 +3404,7 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
                  else if (p60_is_weight(t->src[0], il, "ffn_down_exps.weight")) down = t->src[0];
                  else P60_MEGA_FAIL;
                  ids = t->src[2];
@@ -156,7 +156,7 @@ index e35c8b914..c509f5a2e 100644
                  break;
              default:
                  P60_MEGA_FAIL;
-@@ -5169,12 +5239,12 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3342,12 +3412,12 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      }
      const ggml_tensor * add = g->nodes[e];
      if (!router || !sgate || !gate || !up || !down || !sg || !su || !sd || !ids || n_softmax != 1 || n_div != 1 ||
@@ -171,7 +171,7 @@ index e35c8b914..c509f5a2e 100644
              !p60_range_private(g, i, e, add)) {
          P60_MEGA_FAIL;
      }
-@@ -5188,7 +5258,11 @@ static int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3361,7 +3431,11 @@ int p60_try_mega_moe(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      a.router = (const float *) router->data; a.sgate = (const float *) sgate->data;
      a.gate = (const char *) gate->data; a.up = (const char *) up->data; a.down = (const char *) down->data;
      a.sg = (const char *) sg->data; a.su = (const char *) su->data; a.sd = (const char *) sd->data;
@@ -186,7 +186,7 @@ index e35c8b914..c509f5a2e 100644
  
 diff --git a/ggml/src/ggml-cuda/p60-mega-t.cu b/ggml/src/ggml-cuda/p60-mega-t.cu
 new file mode 100644
-index 000000000..3c86b9a11
+index 000000000..cf1a4befd
 --- /dev/null
 +++ b/ggml/src/ggml-cuda/p60-mega-t.cu
 @@ -0,0 +1,861 @@

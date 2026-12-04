@@ -1,5 +1,5 @@
 diff --git a/ggml/src/ggml-cuda/gated_delta_net.cu b/ggml/src/ggml-cuda/gated_delta_net.cu
-index 62173eac4..e8e2b64e5 100644
+index 033825692..0df8dde31 100644
 --- a/ggml/src/ggml-cuda/gated_delta_net.cu
 +++ b/ggml/src/ggml-cuda/gated_delta_net.cu
 @@ -310,6 +310,161 @@ gated_delta_net_cuda(const float * q,

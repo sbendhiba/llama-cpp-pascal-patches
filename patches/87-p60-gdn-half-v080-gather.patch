@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index cee00affb..1345b0d87 100644
+index bc98093f1..d60480a16 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -4893,7 +4893,8 @@ static bool p60_range_private(const ggml_cgraph * g, int beg, int end, const ggm
+@@ -3066,7 +3066,8 @@ static bool p60_range_private(const ggml_cgraph * g, int beg, int end, const ggm
              return false;
          }
      }
@@ -12,7 +12,7 @@ index cee00affb..1345b0d87 100644
      for (int k = end + 1; k < lim; k++) {
          for (int j = 0; j < GGML_MAX_SRC; j++) {
              const ggml_tensor * src = g->nodes[k]->src[j];
-@@ -4935,10 +4936,35 @@ static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at
+@@ -3108,10 +3109,35 @@ static int p60_mega_fail(int line, const ggml_tensor * t, const ggml_tensor * at
  }
  #define P60_MEGA_FAIL return p60_mega_fail(__LINE__, g->nodes[i], cur_t)
  
@@ -36,7 +36,7 @@ index cee00affb..1345b0d87 100644
 +    return t;
 +}
 +
- static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry = false) {
+ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bool dry) {
      if (!ggml_cuda_info().devices[ctx->device].supports_cooperative_launch) {
          return 0;
      }
@@ -48,7 +48,7 @@ index cee00affb..1345b0d87 100644
      const ggml_tensor * norm = g->nodes[i];
      const ggml_tensor * cur_t = nullptr;
      if (i + 2 >= g->n_nodes) {
-@@ -4962,6 +4988,48 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3135,6 +3161,48 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
      if (e < 0) {
          P60_MEGA_FAIL;
      }
@@ -97,7 +97,7 @@ index cee00affb..1345b0d87 100644
      ggml_cuda_p60_mega_gdn_args a = {};
      const ggml_tensor * qkv = nullptr, * z = nullptr, * out = nullptr, * alpha = nullptr, * beta = nullptr;
      const ggml_tensor * dt = nullptr, * ssa = nullptr, * conv = nullptr, * snorm = nullptr, * cs_get = nullptr, * ss_get = nullptr;
-@@ -4990,9 +5058,9 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3163,9 +3231,9 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
                  if (ggml_nelements(t) == 0) {
                      break;
                  }
@@ -109,7 +109,7 @@ index cee00affb..1345b0d87 100644
                      ss_get = t;
                  } else {
                      P60_MEGA_FAIL;
-@@ -5031,7 +5099,9 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3204,7 +3272,9 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
                  if (t->src[0]->op == GGML_OP_RMS_NORM) {
                      if (bias != 0.0f || (scale_l2 >= 0.0f && scale_l2 != sc)) P60_MEGA_FAIL;
                      scale_l2 = sc;
@@ -120,7 +120,7 @@ index cee00affb..1345b0d87 100644
                      if (ggml_nelements(t) > 0) {
                          prerun[n_prerun++] = t; // in-place clear of a cache row: run it as is, before the kernel
                      }
-@@ -5040,6 +5110,19 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3213,6 +3283,19 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
                  }
                  break;
              }
@@ -140,7 +140,7 @@ index cee00affb..1345b0d87 100644
              case GGML_OP_RMS_NORM: {
                  float eps;
                  memcpy(&eps, t->op_params, sizeof(float));
-@@ -5091,6 +5174,9 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3264,6 +3347,9 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
          P60_MEGA_FAIL;
      }
      const int64_t K = (gdn->ne[1] - T) / 128;
@@ -150,7 +150,7 @@ index cee00affb..1345b0d87 100644
      constexpr int64_t SSN = 128*128*32;
      if (T < 1 || T > 6 || K < 1 || K > 6 || gdn->ne[1] != T + 128*K || norm->src[0]->ne[1] != T) {
          P60_MEGA_FAIL;
-@@ -5134,7 +5220,8 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3307,7 +3393,8 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
          ss_slot = sd->nb[2] / sizeof(float);
      } else if (K != 1 || ggml_nelements(cs_cpy) != 3*8192 || ggml_nelements(ss_cpy) != SSN || !ggml_is_contiguous(cs_cpy) ||
              !ggml_is_contiguous(ss_cpy) || cs_cpy->src[0]->view_offs != (size_t) T*sizeof(float) ||
@@ -160,7 +160,7 @@ index cee00affb..1345b0d87 100644
          // no snapshots: the conv state after the T tokens, the recurrent state after the last one
          P60_MEGA_FAIL;
      }
-@@ -5148,9 +5235,17 @@ static int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, in
+@@ -3321,9 +3408,17 @@ int p60_try_mega_gdn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, bo
              !p60_range_private(g, i, e, add)) {
          P60_MEGA_FAIL;
      }

@@ -507,7 +507,7 @@ index 000000000..8bdebd11e
 +void ggml_cuda_mmvq_f16_sm60(
 +    ggml_backend_cuda_context & ctx, const ggml_tensor * src0, const ggml_tensor * src1, ggml_tensor * dst);
 diff --git a/ggml/src/ggml-cuda/mmvq.cu b/ggml/src/ggml-cuda/mmvq.cu
-index 7937004b1..f5608ef78 100644
+index fef18a594..e1ddc55d6 100644
 --- a/ggml/src/ggml-cuda/mmvq.cu
 +++ b/ggml/src/ggml-cuda/mmvq.cu
 @@ -1,4 +1,5 @@
@@ -516,7 +516,7 @@ index 7937004b1..f5608ef78 100644
  #include "quantize.cuh"
  #include "unary.cuh"
  #include "vecdotq.cuh"
-@@ -1718,6 +1719,13 @@ void ggml_cuda_mul_mat_vec_q(
+@@ -1731,6 +1732,13 @@ void ggml_cuda_mul_mat_vec_q(
          }
      }
  

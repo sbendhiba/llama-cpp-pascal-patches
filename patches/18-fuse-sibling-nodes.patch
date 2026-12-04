@@ -168,12 +168,20 @@ index a7a87d8fc..d7dcdce85 100644
 +bool ggml_cuda_cpy_fused(ggml_backend_cuda_context & ctx, ggml_tensor ** nodes, int n);
 +
  void ggml_cuda_dup(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
-diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index c031bceb5..feb1aab2d 100644
---- a/ggml/src/ggml-cuda/ggml-cuda.cu
-+++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -4525,6 +4525,126 @@ static bool ggml_cuda_can_fuse(const struct ggml_cgraph *                cgraph,
-     return false;
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index 0a31c2187..82276141d 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -1,6 +1,7 @@
+ #include "fusion.cuh"
+ #include "graph.cuh"
+ #include "binbcast.cuh"
++#include "cpy.cuh"
+ #include "dsv4-hc.cuh"
+ #include "fp8.cuh"
+ #include "gated_delta_net.cuh"
+@@ -1952,6 +1953,126 @@ static int ggml_cuda_try_fuse_inkling2(ggml_backend_cuda_context * cuda_ctx, ggm
+     }
  }
  
 +// Sibling fusion: merge a run of identically shaped nodes to cut the number of launches.
@@ -297,9 +305,9 @@ index c031bceb5..feb1aab2d 100644
 +}
 +
  // try and fuse nodes and return the number of nodes to skip
- static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
- 
-@@ -4594,6 +4714,49 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
+     if (int n = ggml_cuda_try_fuse_inkling2(cuda_ctx, cgraph, i)) {
+@@ -2023,6 +2144,49 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
          }
      }
  
@@ -350,10 +358,10 @@ index c031bceb5..feb1aab2d 100644
      if (cgraph->nodes[i]->op == GGML_OP_UNARY || cgraph->nodes[i]->op == GGML_OP_SOFT_MAX ||
              cgraph->nodes[i]->op == GGML_OP_ARGSORT) {
 diff --git a/ggml/src/ggml-cuda/norm.cu b/ggml/src/ggml-cuda/norm.cu
-index 95c3b0a0e..6f82b63ae 100644
+index f6462713c..bef9acaf0 100644
 --- a/ggml/src/ggml-cuda/norm.cu
 +++ b/ggml/src/ggml-cuda/norm.cu
-@@ -399,6 +399,147 @@ static __global__ void l2_norm_f32(
+@@ -447,6 +447,147 @@ static __global__ void l2_clip_f32(
      }
  }
  
@@ -502,10 +510,10 @@ index 95c3b0a0e..6f82b63ae 100644
  static void norm_f32_cuda(const float * x,
                            float *       dst,
 diff --git a/ggml/src/ggml-cuda/norm.cuh b/ggml/src/ggml-cuda/norm.cuh
-index 741a1d1ae..373abb162 100644
+index 786fd1b64..1d25202c1 100644
 --- a/ggml/src/ggml-cuda/norm.cuh
 +++ b/ggml/src/ggml-cuda/norm.cuh
-@@ -20,4 +20,10 @@ void ggml_cuda_op_rms_norm_fused_add(ggml_backend_cuda_context & ctx,
+@@ -20,6 +20,12 @@ void ggml_cuda_op_rms_norm_fused_add(ggml_backend_cuda_context & ctx,
  
  void ggml_cuda_op_rms_norm_back(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
  
@@ -516,3 +524,5 @@ index 741a1d1ae..373abb162 100644
 +bool ggml_cuda_l2_norm_fused(ggml_backend_cuda_context & ctx, ggml_tensor ** nodes, int n);
 +
  void ggml_cuda_op_l2_norm(ggml_backend_cuda_context & ctx, ggml_tensor * dst);
+ 
+ // [MUL by w ->] L2_NORM -> SCALE [-> MUL by f], w broadcasts over the rows, f is one value per channel/sample

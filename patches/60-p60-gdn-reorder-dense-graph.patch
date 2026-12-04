@@ -1,8 +1,8 @@
 diff --git a/src/models/qwen35.cpp b/src/models/qwen35.cpp
-index 5b05fc63f..dcf435f96 100644
+index 129f6ddc4..7f3a074c0 100644
 --- a/src/models/qwen35.cpp
 +++ b/src/models/qwen35.cpp
-@@ -277,6 +277,9 @@ ggml_tensor * llama_model_qwen35::graph::build_norm_gated(
+@@ -280,6 +280,9 @@ ggml_tensor * llama_model_qwen35::graph::build_norm_gated(
          ggml_tensor * weights,
          ggml_tensor * gate,
          int           layer) {
@@ -12,7 +12,7 @@ index 5b05fc63f..dcf435f96 100644
      ggml_tensor * normalized = build_norm(input, weights, nullptr, LLM_NORM_RMS, layer);
      ggml_tensor * gated_silu = ggml_silu(ctx0, gate);
  
-@@ -418,16 +421,20 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_attn_linear(
+@@ -421,16 +424,20 @@ ggml_tensor * llama_model_qwen35::graph::build_layer_attn_linear(
  
      ggml_tensor * conv_input = build_conv_state(inp, conv_states_all, qkv_mixed, conv_kernel_size, conv_channels, il);
  

@@ -19,7 +19,7 @@
 # A name legitimately disappearing is fine and says so: patch 86 deleted GGML_CUDA_P60_MEGA_GRAPHS
 # along with 85's capture refusal. Read the docs entry before "fixing" a gap this sweep reports.
 set -u
-ARM=${1:-/root/llama.cpp/v1.1.0-patched}
+ARM=${1:-/root/llama.cpp/v1.1.1-patched}
 REPO=${2:-/root/llama-cpp-pascal-patches}
 
 extract() {

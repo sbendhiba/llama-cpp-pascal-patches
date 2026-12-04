@@ -1,8 +1,8 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index c0391ddda..c526d6ed6 100644
+index 0436bbd83..5bd5dc4b8 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -5310,7 +5310,7 @@ static int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, i
+@@ -3483,7 +3483,7 @@ int p60_try_mega_attn(ggml_backend_cuda_context * ctx, ggml_cgraph * g, int i, b
      }
      int e = -1;
      for (int k = i + 2; k < g->n_nodes && k < i + 60; k++) {

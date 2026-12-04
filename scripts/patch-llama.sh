@@ -18,10 +18,10 @@
 # still exit 0. If the ref check fails, the patches are not applied at all.
 set -uo pipefail
 
-PINNED_REF="v1.1.0"
-# the commit the annotated tag peels to, not the tag object sha: `git rev-parse v1.1.0` answers with
-# the tag object (bdda03620), `git rev-parse v1.1.0^{commit}` answers with what you can check out.
-PINNED_COMMIT="171527522"
+PINNED_REF="v1.1.1"
+# the commit the annotated tag peels to, not the tag object sha: `git rev-parse v1.1.1` answers with
+# the tag object (731c01179), `git rev-parse v1.1.1^{commit}` answers with what you can check out.
+PINNED_COMMIT="1579b0254"
 SOURCE="https://github.com/ggml-org/llama.cpp"
 
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

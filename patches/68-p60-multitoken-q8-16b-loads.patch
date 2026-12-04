@@ -21,7 +21,7 @@ index 53fb66703..2ed32b31b 100644
          }
          __syncthreads();
 diff --git a/ggml/src/ggml-cuda/p60-mega-t.cu b/ggml/src/ggml-cuda/p60-mega-t.cu
-index bcdb8fee4..38a19c3bd 100644
+index a5ba1eeb1..19d7f4186 100644
 --- a/ggml/src/ggml-cuda/p60-mega-t.cu
 +++ b/ggml/src/ggml-cuda/p60-mega-t.cu
 @@ -417,7 +417,7 @@ using namespace mt;

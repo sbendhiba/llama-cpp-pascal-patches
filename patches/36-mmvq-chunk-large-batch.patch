@@ -1,10 +1,10 @@
 diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 3173d3fb9..f9c55acbf 100644
+index 47d7efa4b..60925b581 100644
 --- a/ggml/src/ggml-cuda/ggml-cuda.cu
 +++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -2595,6 +2595,29 @@ static void ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
-     if (src0->type == GGML_TYPE_F8_E4M3 && ggml_cuda_mul_mat_fp8(ctx, src0, src1, dst)) {
-         return;
+@@ -2291,6 +2291,29 @@ static bool ggml_cuda_mul_mat(ggml_backend_cuda_context & ctx, const ggml_tensor
+             return weight_scale != nullptr;
+         }
      }
 +    // A speculative verify batch sends the LM head down the cuBLAS path, whose F16 copy of the
 +    // vocab matrix stays resident in the pool afterwards. Column chunks through MMVQ need no copy.
@@ -27,8 +27,8 @@ index 3173d3fb9..f9c55acbf 100644
 +            }
 +            ggml_cuda_mul_mat_vec_q(ctx, src0, &src1_c, nullptr, &dst_c);
 +        }
-+        return;
++        return false;
 +    }
      ggml_cuda_mul_mat_cublas(ctx, src0, src1, dst);
+     return false;
  }
- 

@@ -1,0 +1,41 @@
+v1.1.1 port gate - build evidence - 2026-12-04
+
+box     : x99dual, 3x Tesla P100-PCIE-16GB, 56 cores
+tooling : /usr/bin/nvcc CUDA 12.4 (V12.4.131), GCC 15.2.0, cmake
+flags   : -DCMAKE_BUILD_TYPE=Release -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=60
+          -DGGML_NATIVE=ON -DGGML_NCCL=OFF -DGGML_CUDA_NCCL=OFF, cmake --build -j 28
+
+strict apply of the 79 patches onto a fresh v1.1.1 clone (patch -p1 -F0):
+applied 79 patches, non-exact/failed: 0
+
+stock arm   : /root/llama.cpp/v1.1.1-stock   at 1579b02545274244eb159d204218d8dfab37baf0 -> STOCK_BUILD_DONE
+patched arm : /root/llama.cpp/v1.1.1-patched (same tree + the 79 patches)            -> PATCHED_BUILD_DONE
+
+final build log (/root/v111-build2.log, both arms):
+compiler errors   : 0
+compiler warnings : 0
+the only "warning" strings in that log are one CMake Warning at common/CMakeLists.txt:33
+("Git repository not found" - the patched arm is a cp -a copy with no .git) and eight object
+filenames containing "deprecation-warning". The stock arm configures without even that, because
+it is a real clone.
+
+first attempt (/root/v111-build.log) stopped on 4 nvcc errors, both of them the v1.1.1 API drifts
+this port had to absorb:
+  - fattn.cu: too few arguments for launch_fattn - v1.1.1 gave the FlashAttention kernels a trailing
+    fattn_bias_indexed argument (#33178). Patch 31's chunked launch predates it; the chunk gate now
+    excludes an indexed bias and passes fattn_bias_indexed{}.
+  - mmvq-p100-body.cu: quantize_row_q8_1_cuda gained type_src1 (#32533); patch 90's vendored fork
+    still used the 11-argument form. Now passes src1->type.
+Both fixes are folded into the shipped patches 31 and 90 (patch files == tree), and the strict apply
+and the tree identity above were re-run after the folds.
+
+third fix, from the per-op test-backend-ops gate rather than the build: v1.1.1 lets
+ggml_cuda_mul_mat_vec_q take a BF16 src1 (#32533), and patch 90's hook sent it into the adopted body,
+which asserts F32 only - stock completes MUL_MAT-q4_0, MUL_MAT-q8_0, MUL_MAT_ID and MUL_MAT_ID-q4_K
+while the patched arm aborted on all four. The hook now declines a non-F32 src1 so upstream's path
+handles it. Patch 90 was regenerated with both of its fixes, the box tree was re-verified against a
+fresh strict apply of all 79 (TREE EQUAL), and the arm was rebuilt incrementally:
+
+  /root/v111-rebuild.log: 0 errors, 0 warnings (mmvq.cu + relink only)
+
+power cap at the gates: 185.00 W on all three cards (the same cap the v1.1.0 port gate ran at)

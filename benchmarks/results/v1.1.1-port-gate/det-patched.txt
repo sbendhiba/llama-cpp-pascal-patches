@@ -1,0 +1,28 @@
+bin /root/llama.cpp/v1.1.1-patched/build/bin
+model Qwen3.8-27B-Q4_0.gguf   corpus /root/v111-harness/benchmarks/det-corpus.txt (2404 bytes)   devices 0,1   ctx 256
+
+### verify shape: -ub 4, 64 chunks of 4 tokens
+  default-1      rc=0   Final estimate: PPL = 6.1187 +/- 0.88973
+  default-2      rc=0   Final estimate: PPL = 6.1187 +/- 0.88973
+  default-3      rc=0   Final estimate: PPL = 6.1187 +/- 0.88973
+  nographs       rc=0   Final estimate: PPL = 6.1187 +/- 0.88973
+### prefill shape: -ub 256, 1 chunk
+  default-pf-1   rc=0   Final estimate: PPL = 9.4697 +/- 2.25989
+  default-pf-2   rc=0   Final estimate: PPL = 9.4697 +/- 2.25989
+  nographs-pf    rc=0   Final estimate: PPL = 9.4697 +/- 2.25989
+
+  default-1         126150660 bytes  header 6c388002dd09  body 865bbf51186574bb
+  default-2         126150660 bytes  header 6c388002dd09  body 865bbf51186574bb
+  default-3         126150660 bytes  header 6c388002dd09  body 865bbf51186574bb
+  default-pf-1       63075340 bytes  header 3e822e2594cc  body e1871ce5c81d3df7
+  default-pf-2       63075340 bytes  header 3e822e2594cc  body e1871ce5c81d3df7
+  nographs-pf        63075340 bytes  header 3e822e2594cc  body e1871ce5c81d3df7
+  nographs          126150660 bytes  header 6c388002dd09  body 865bbf51186574bb
+
+  headers: 2 distinct across 7 dumps - compare bodies only
+
+verdicts:
+  verify  (-ub 4): the default repeated 3 times IDENTICAL PASS
+  verify  (-ub 4): graphs off vs the default IDENTICAL PASS
+  prefill (-ub 256): the default repeated 2 times IDENTICAL PASS
+  prefill (-ub 256): graphs off vs the default IDENTICAL PASS

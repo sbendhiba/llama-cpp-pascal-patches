@@ -10,21 +10,38 @@ GP100 is the reason any of this exists. Alone among Pascal chips it has no `DP4A
 instruction the card is genuinely good at goes unused. The rest is what the last two years of llama.cpp
 made possible: a fused norm, deferred gathers, CUDA graphs, speculative decoding with an MTP head.
 
-`main` is the **`v1.1.0`** set - **80 patches** against llama.cpp `171527522` (v1.1.0, 415 commits past
-`v1.0.0`): 39 we carry, the 37-patch **P60 block** (52-89, a port and retune of
+`main` is the **`v1.1.1`** set - **79 patches** against llama.cpp `1579b0254` (v1.1.1, 203 commits past
+`v1.1.0`): 38 we carry, the 37-patch **P60 block** (52-89, a port and retune of
 [Mrinohk/qwen36-p100-patches](https://github.com/Mrinohk/qwen36-p100-patches) and
 [qr0n/p100-llama-cpp](https://github.com/qr0n/p100-llama-cpp) work for the same cards), **90-92**
 adopted from [junkgpulab/llama.cpp-p100](https://github.com/junkgpulab/llama.cpp-p100), and **93**
-build hygiene. Nothing was dropped at this ref. v1.1.0 absorbed no whole patch here, but it changed several
-contracts the set hooks into - GDN replay and `FILL` state clears, typed RMS norm, indexed attention bias,
-asynchronous scheduler input copies, and the GB10 architecture name. Those are ported in
-[docs/patches.md](docs/patches.md). Two went at an earlier ref because upstream made them unnecessary: **59**
+build hygiene. **04** went at this ref, because upstream shipped the same flat 1D concat kernel
+(`ff37ac728`, #33389). v1.1.1 also moved the fusion code into `fusion.cu` (#33087), made
+`mul_mat`/`mul_mat_id` return `bool` (#28898), gave `quantize_row_q8_1_cuda` a `type_src1` (#32533) and
+the FlashAttention kernels an indexed-bias argument (#33178); those are ported in
+[docs/patches.md](docs/patches.md). Two went at earlier refs because upstream made them unnecessary: **59**
 (the MoE expert-tile rule is now unconditional in `mmq.cu`) and **32** (upstream added its own split-input
 prefetch, same field names). A llama.cpp **release** is maintained on `main`; a llama.cpp **pre-release build**
 gets a branch of its own (`b12211` is one, `b11539` and `b11601` were), which is why `git tag -l` and
 `git branch` answer different questions - see [RELEASING.md](RELEASING.md).
 
 ## Speed
+
+### `v1.1.1` port gate - 2026-12-04
+
+Same-session stock `v1.1.1` against the 79-patch set, Qwen3.8-27B Q4_0, `-sm tensor -ub 2048 -fa on -t 28`,
+2 rounds with the arm order reversed on the second, **2x Tesla P100 at the box's 185 W cap**. Same shape as
+the `v1.1.0` gate below, so the two port gates read against each other; both are 2-card port smokes, not the
+3-card / 160 W published protocol.
+
+| test | stock `v1.1.1` t/s | this set t/s | delta |
+|---|---:|---:|---:|
+| pp512 | 232.35 +- 0.32 | **411.42 +- 0.75** | **+77.1%** |
+| pp2048 | 393.73 +- 0.90 | **453.96 +- 0.20** | **+15.3%** |
+| tg128 | 23.78 +- 0.13 | **39.89 +- 0.05** | **+67.8%** |
+
+Evidence: [benchmarks/results/v1.1.1-port-gate](benchmarks/results/v1.1.1-port-gate) and
+[docs/results.md](docs/results.md).
 
 ### `v1.1.0` port gate - 2026-11-27
 
@@ -117,6 +134,17 @@ that produces it crossed into `v1.0.0` unchanged; the three-card rows for that m
 
 ## Quality
 
+### `v1.1.1` port gate
+
+The new ref gets the same correctness/determinism gate, not a new PPL/KL package session: `test-backend-ops`
+one op at a time on both arms gives **165 labels, 0 differing rows** (18,793 cases passing on each arm).
+That gate also caught a real port defect - v1.1.1's BF16 `src1` reaching **90**'s F32-only body, which
+aborted where stock completes - and the fix is folded into the shipped patch, with both arms re-measured
+after it. `det-logits.sh` on Qwen3.8-27B Q4_0 passes all four verdicts (verify and prefill shapes, default
+repeats and graphs-off). The identifier sweep's only miss is the known intra-set
+`GGML_CUDA_P60_MEGA_GRAPHS` (85 adds it, 86 deletes it), and the knob sweep reports the same single name.
+Evidence: [benchmarks/results/v1.1.1-port-gate](benchmarks/results/v1.1.1-port-gate).
+
 ### `v1.1.0` port gate
 
 The new ref has a correctness/determinism gate, not yet a new PPL/KL package session: `test-backend-ops`
@@ -173,7 +201,7 @@ two ways.
 ## Use it
 
 ```sh
-./scripts/patch-llama.sh ~/llama.cpp-patched --build      # clone v1.1.0, apply 80 patches, build for sm_60
+./scripts/patch-llama.sh ~/llama.cpp-patched --build      # clone v1.1.1, apply 79 patches, build for sm_60
 ```
 
 The script checks out the tag this set is maintained against, refuses to touch the tree if the commit does
@@ -182,7 +210,7 @@ at the first failure. Add `--check` to test the apply without leaving anything b
 `--commit` if you are deliberately aiming at another tree. By hand it is three commands:
 
 ```sh
-git clone --branch v1.1.0 --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
+git clone --branch v1.1.1 --depth 1 https://github.com/ggml-org/llama.cpp && cd llama.cpp
 for p in /path/to/this/repo/patches/*.patch; do patch -p1 -F0 < "$p" || break; done
 cmake -B build -DGGML_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES=60 -DGGML_NATIVE=ON -DGGML_NCCL=OFF -DGGML_CUDA_NCCL=OFF
 ```
@@ -256,7 +284,7 @@ Full text, with the measurements behind each, in [docs/results.md](docs/results.
 ## Where things live
 
 ```
-patches/            80 .patch files, applied in numeric order (52-89 are the P60 block, 90-92 the adoption, 93 build hygiene)
+patches/            79 .patch files, applied in numeric order (52-89 are the P60 block, 90-92 the adoption, 93 build hygiene)
 scripts/patch-llama.sh   clone llama.cpp at the pinned ref, apply the set, optionally build
 docs/patches.md     per-patch index: scope, effect, kill switch, what it changes, dead ends
 docs/results.md     every session: trees, flags, power, raw rows - and the caveats in full
@@ -274,13 +302,18 @@ CONTRIBUTING.md     adding a patch, reporting a measurement, what a good PR look
 
 ## Status of the release
 
-All 80 are verified by clean-room apply: a fresh clone at `v1.1.0` plus these files at `-F0` gives 0
+All 79 are verified by clean-room apply: a fresh clone at `v1.1.1` plus these files at `-F0` gives 0
 rejects and 0 offset hunks, and the resulting tree is byte-identical to the one reviewed patch by patch.
-`./scripts/patch-llama.sh --check` also passes on a fresh clone at the pinned tag. Of the 79 carried patches,
-54 are content-identical to `v1.0.0` and 25 changed beyond line numbers; **93** is the build-warning cleanup.
-The identifier sweep's only miss is `GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the
-same set. Both arms - pristine `v1.1.0` and the applied set - are **built** at `sm_60` under CUDA 12.4 with
-NCCL off, and the patched build is warning-clean. Patch 24 stays opt-in for the reproducibility reason above.
-The `v1.1.0` port-gate smoke and correctness results are in the Speed/Quality sections above and in
-[docs/results.md](docs/results.md); the full `v1.0.0` tables remain the historical published session.
-`v1.0.0` remains the previous release tag, and `main` carries the next ref, not a revision of it.
+`./scripts/patch-llama.sh --check` also passes on a fresh clone at the pinned tag (`applied 79 of 79
+patches`, `files touched: 60`). Of the 79 carried patches, 40 are content-identical to `v1.1.0`, 8 moved
+anchor only, and 31 changed beyond line numbers; **04** is deleted at this ref because upstream shipped the
+same kernel, and **93** is the build-warning cleanup. The identifier sweep's only miss is
+`GGML_CUDA_P60_MEGA_GRAPHS`, introduced by 85 and deleted by 86 in the same set. Both arms - pristine
+`v1.1.1` and the applied set - are **built** at `sm_60` under CUDA 12.4 with NCCL off, and neither build
+emits a compiler warning (the one warning in the patched arm's log is CMake's `Git repository not found`,
+because that arm is a copy without `.git`). Three v1.1.1 API drifts were found - two by the build, one by
+the per-op gate - and all three are folded into the shipped patches, so the patch files and the tree agree.
+Patch 24 stays opt-in for the reproducibility reason above. The `v1.1.1` port-gate smoke and correctness
+results are in the Speed/Quality sections above and in [docs/results.md](docs/results.md); the full `v1.0.0`
+tables remain the historical published session. `v1.1.0` remains the previous release tag, and `main`
+carries the next ref, not a revision of it.

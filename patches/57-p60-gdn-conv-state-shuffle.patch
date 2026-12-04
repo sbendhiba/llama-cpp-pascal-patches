@@ -1,12 +1,12 @@
 diff --git a/ggml/src/ggml-cuda/common.cuh b/ggml/src/ggml-cuda/common.cuh
-index 1a3174ea3..a1422f44b 100644
+index a60f74950..ff3dbbaae 100644
 --- a/ggml/src/ggml-cuda/common.cuh
 +++ b/ggml/src/ggml-cuda/common.cuh
-@@ -1469,6 +1469,37 @@ struct ggml_backend_cuda_context {
+@@ -1513,6 +1513,36 @@ struct ggml_backend_cuda_context {
          int64_t             nrows  = 0;
          int64_t             s[2]   = { 0, 0 }; // row stride, K
      };
-+=======
++
 +    // gated_delta_net input states whose GET_ROWS gather was skipped: the gdn reads cache row ids[seq] directly
 +    struct p60_gdn_state_src {
 +        const ggml_tensor * gdn  = nullptr;
@@ -36,27 +36,25 @@ index 1a3174ea3..a1422f44b 100644
 +    p60_gdn_state_src p60_gdn_state[p60_gdn_state_n];
 +    int               p60_gdn_state_count = 0;
 +
-+>>>>>>> f759a3787 (Fold the GDN conv-state shuffle into the ssm_conv)
      static constexpr int p60_x_cache_n = 4;
      p60_x_cache_entry p60_x_cache[p60_x_cache_n];
      int               p60_x_cache_next = 0;
-@@ -1486,6 +1517,10 @@ struct ggml_backend_cuda_context {
+@@ -1530,6 +1560,9 @@ struct ggml_backend_cuda_context {
              e.stream = nullptr;
              e.nrows  = 0;
          }
-+<<<<<<< HEAD
 +
 +        p60_gdn_state_count = 0;
 +        p60_conv_state      = {};
      }
  
      void q8_1_cache_free() {
-diff --git a/ggml/src/ggml-cuda/ggml-cuda.cu b/ggml/src/ggml-cuda/ggml-cuda.cu
-index 5aeddd763..2eb7ed98c 100644
---- a/ggml/src/ggml-cuda/ggml-cuda.cu
-+++ b/ggml/src/ggml-cuda/ggml-cuda.cu
-@@ -4758,6 +4758,106 @@ static bool ggml_cuda_should_fuse_pre_add_rms_norm(const ggml_tensor * add, cons
-     return true;
+diff --git a/ggml/src/ggml-cuda/fusion.cu b/ggml/src/ggml-cuda/fusion.cu
+index b6e68f2d9..c5492387d 100644
+--- a/ggml/src/ggml-cuda/fusion.cu
++++ b/ggml/src/ggml-cuda/fusion.cu
+@@ -2229,6 +2229,104 @@ static bool ggml_cuda_take_deferred_gather(ggml_backend_cuda_context * cuda_ctx,
+     return out.base != nullptr && out.rows != nullptr && out.gather_dst != nullptr && out.row_stride > 0;
  }
  
 +// Conv-state shuffle of a gated delta net layer, for one sequence and a few new tokens:
@@ -157,17 +155,13 @@ index 5aeddd763..2eb7ed98c 100644
 +    return false;
 +}
 +
-+static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i) {
-+
- // The same conditions upstream's {RMS_NORM, MUL} fusion checks inside ggml_cuda_can_fuse,
- // factored out so they also work when the node indices are not consecutive
- static bool ggml_cuda_should_fuse_rms_norm_mul(const ggml_tensor * rms_norm, const ggml_tensor * mul) {
-@@ -4884,6 +4984,44 @@ static int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph
+ // try and fuse nodes and return the number of nodes to skip
+ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgraph, int i,
+                        bool allow_defer) {
+@@ -2238,6 +2336,41 @@ int ggml_cuda_try_fuse(ggml_backend_cuda_context * cuda_ctx, ggml_cgraph * cgrap
  
      ggml_tensor * node = cgraph->nodes[i];
  
-+<<<<<<< HEAD
-+=======
 +    // conv-state shuffle folded into the ssm_conv (see ggml_cuda_p60_conv_state_plan): skip the gather, the concat and the
 +    // update copies, run the conv with all of it
 +    {
@@ -176,7 +170,7 @@ index 5aeddd763..2eb7ed98c 100644
 +        auto & cs = cuda_ctx->p60_conv_state;
 +        if (cs.ssm_conv != nullptr) {
 +            if (node == cs.concat || (node->op == GGML_OP_CPY && node->src[0]->op == GGML_OP_VIEW && node->src[0]->src[0] == cs.concat)) {
-+                return -1;
++                return GGML_CUDA_FUSE_DEFERRED;
 +            }
 +            if (node == cs.ssm_conv) {
 +                ggml_cuda_p60_ssm_conv_state(*cuda_ctx, node, cgraph->nodes[i + 1]);
@@ -184,11 +178,11 @@ index 5aeddd763..2eb7ed98c 100644
 +                return 1;
 +            }
 +        } else if (enabled && node->op == GGML_OP_GET_ROWS && ggml_cuda_p60_conv_state_plan(cuda_ctx, cgraph, i)) {
-+            return -1;
++            return GGML_CUDA_FUSE_DEFERRED;
 +        }
 +    }
 +
-+    // gated_delta_net state gather: skip it, the gdn reads the cache row (returns -1: node elided, nothing to run)
++    // gated_delta_net state gather: skip it, the gdn reads the cache row (node elided, nothing to run)
 +    if (node->op == GGML_OP_GET_ROWS && cuda_ctx->p60_gdn_state_count < cuda_ctx->p60_gdn_state_n) {
 +        static const bool enabled = getenv("GGML_CUDA_P60_MMVQ") != nullptr && atoi(getenv("GGML_CUDA_P60_MMVQ")) != 0 &&
 +            (getenv("GGML_CUDA_P60_GDN_STATE") == nullptr || atoi(getenv("GGML_CUDA_P60_GDN_STATE")) != 0);
@@ -199,11 +193,10 @@ index 5aeddd763..2eb7ed98c 100644
 +            e.base = (const float *) node->src[0]->data;
 +            e.ids  = (const int32_t *) node->src[1]->data;
 +            e.row  = node->src[0]->nb[1] / sizeof(float);
-+            return -1;
++            return GGML_CUDA_FUSE_DEFERRED;
 +        }
 +    }
 +
-+>>>>>>> f759a3787 (Fold the GDN conv-state shuffle into the ssm_conv)
      // residual add(s) folded into the RMS norm that follows (mmvq-p60, sm_60)
      if (node->op == GGML_OP_ADD) {
          // the allocator often puts an add in place; ggml_cuda_p60_add_rms_norm_mul allows exact aliasing only
@@ -324,7 +317,7 @@ index 8514ca849..d71b934f8 100644
 +// ssm_conv + silu with the conv-state gather, concat and update copies folded in; ctx.p60_conv_state holds the plan
 +void ggml_cuda_p60_ssm_conv_state(ggml_backend_cuda_context & ctx, const ggml_tensor * ssm_conv, ggml_tensor * silu_dst);
 diff --git a/src/models/qwen35moe.cpp b/src/models/qwen35moe.cpp
-index c92b84d9d..acfef1b08 100644
+index cf6dd9e74..f3dc7d33f 100644
 --- a/src/models/qwen35moe.cpp
 +++ b/src/models/qwen35moe.cpp
 @@ -393,16 +393,20 @@ ggml_tensor * llama_model_qwen35moe::graph::build_layer_attn_linear(
